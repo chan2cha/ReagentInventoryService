@@ -11,7 +11,7 @@ async function fail(message: string): Promise<never> {
 }
 
 function revalidateWarehousePaths() {
-  ["/warehouses", "/lots", "/receiving", "/movements", "/exports"].forEach((path) => revalidatePath(path));
+  ["/warehouses", "/lots", "/receiving", "/receivings", "/movements", "/exports"].forEach((path) => revalidatePath(path));
 }
 
 export async function createWarehouse(formData: FormData) {

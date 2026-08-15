@@ -8,6 +8,11 @@ import { adjustLotStockValue } from "../services/stock-service";
 import { transferWarehouseStock } from "../services/warehouse-transfer-service";
 import { completeReplacement, confirmReplacement } from "../services/replacement-service";
 import {
+  registerReceiving,
+  updateReceivingRecord,
+  voidReceivingRecord
+} from "../services/receiving-service";
+import {
   listLotExportRows,
   listMovementExportRows
 } from "../services/export-data-service";
@@ -148,6 +153,7 @@ describe("database transactions", () => {
         await prisma.order.deleteMany({ where: { clientId } });
       }
       if (allergenId) {
+        await prisma.receiving.deleteMany({ where: { reagentLot: { allergenId } } });
         await prisma.reagentLot.deleteMany({ where: { allergenId } });
         await prisma.allergen.deleteMany({ where: { id: allergenId } });
       }
@@ -161,6 +167,78 @@ describe("database transactions", () => {
       await concurrentPrisma.$disconnect();
       await prisma.$disconnect();
     }
+  });
+
+  it("keeps repeated receipts for one LOT and corrects or cancels them atomically", async () => {
+    const common = {
+      actorId: userId,
+      allergenId,
+      lotNo: `${runId}-repeated-receiving`,
+      expirationDate: new Date("2032-12-31T00:00:00.000Z"),
+      warehouse: "FINISHED_GOODS",
+      origin: "MANUAL" as const
+    };
+    const first = await prisma.$transaction((tx) => registerReceiving(tx, {
+      ...common,
+      quantity: 3,
+      receivedDate: new Date("2029-01-01T00:00:00.000Z")
+    }), { isolationLevel: "Serializable" });
+    const second = await prisma.$transaction((tx) => registerReceiving(tx, {
+      ...common,
+      quantity: 2,
+      receivedDate: new Date("2029-01-02T00:00:00.000Z")
+    }), { isolationLevel: "Serializable" });
+
+    const lot = await prisma.reagentLot.findUniqueOrThrow({
+      where: { allergenId_lotNo_expirationDate: {
+        allergenId,
+        lotNo: common.lotNo,
+        expirationDate: common.expirationDate
+      } }
+    });
+    expect(await prisma.receiving.count({ where: { reagentLotId: lot.id } })).toBe(2);
+    expect(await finishedGoodsQuantity(lot.id)).toBe(5);
+
+    await updateReceivingRecord(prisma, {
+      ...common,
+      receivingId: first.id,
+      lotNo: `${runId}-corrected-receiving`,
+      quantity: 4,
+      memo: "입고 정보 수정 메모",
+      receivedDate: new Date("2029-01-01T00:00:00.000Z")
+    });
+    await voidReceivingRecord(prisma, {
+      actorId: userId,
+      receivingId: second.id,
+      reason: "통합 테스트 오등록 취소"
+    });
+
+    const correctedLot = await prisma.reagentLot.findUniqueOrThrow({
+      where: { allergenId_lotNo_expirationDate: {
+        allergenId,
+        lotNo: `${runId}-corrected-receiving`,
+        expirationDate: common.expirationDate
+      } }
+    });
+    expect(await finishedGoodsQuantity(lot.id)).toBe(0);
+    expect(await finishedGoodsQuantity(correctedLot.id)).toBe(4);
+    expect(await prisma.reagentLot.findUniqueOrThrow({ where: { id: lot.id }, select: { initialQuantity: true, isActive: true } }))
+      .toEqual({ initialQuantity: 0, isActive: false });
+    expect(await prisma.receiving.findUniqueOrThrow({ where: { id: first.id }, select: { reagentLotId: true } }))
+      .toEqual({ reagentLotId: correctedLot.id });
+    expect(await prisma.stockMovement.findFirstOrThrow({
+      where: { refId: first.id, refType: "RECEIVING", type: "IN" },
+      select: { reason: true }
+    })).toEqual({ reason: "입고 정보 수정 메모" });
+    expect(await prisma.stockMovement.findFirstOrThrow({
+      where: { refId: first.id, refType: "RECEIVING_CORRECTION", type: "ADJUST" },
+      select: { reason: true }
+    })).toEqual({ reason: "입고 정보 수정 메모" });
+    expect(await prisma.receiving.findUniqueOrThrow({ where: { id: second.id }, select: { status: true } }))
+      .toEqual({ status: "CANCELLED" });
+    expect(await prisma.stockMovement.count({
+      where: { refId: { in: [first.id, second.id] } }
+    })).toBe(4);
   });
 
   it("allocates earliest-expiring lots and blocks duplicate shipment", async () => {

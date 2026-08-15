@@ -162,7 +162,9 @@ export function buildWarehouseStockWhere(
   const q = normalizedQuery(filters.q);
   const status = normalizedLotStatus(filters.status);
   const warehouse = normalizedWarehouse(filters.warehouse);
-  const conditions: Prisma.WarehouseStockWhereInput[] = [];
+  const conditions: Prisma.WarehouseStockWhereInput[] = [
+    { reagentLot: { is: { isActive: true } } }
+  ];
 
   if (!status) {
     conditions.push({ quantity: { gt: 0 } });

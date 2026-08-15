@@ -12,6 +12,7 @@ describe("buildReceivingTemplate", () => {
 
     const receiving = workbook.getWorksheet("입고등록")!;
     const choices = workbook.getWorksheet("이름찾기")!;
+    const guide = workbook.getWorksheet("작성안내")!;
     expect(choices.state).toBe("visible");
     expect(choices.getCell("A2").value).toBe("계란");
     expect(choices.getCell("A3").value).toBe("우유");
@@ -35,5 +36,6 @@ describe("buildReceivingTemplate", () => {
     expect(receiving.getCell("F2").dataValidation.allowBlank).toBe(true);
     expect(receiving.getCell("F2").dataValidation.formulae).toEqual([19000101, 29991231]);
     expect(choices.autoFilter).toBe("A1:D3");
+    expect(guide.getCell("B3").value).toContain("반복 등록 가능");
   });
 });

@@ -7,7 +7,7 @@
 ## 주요 기능
 
 - 시약·거래처·사용자 기준정보 관리
-- 제조번호·유통기한·창고별 LOT 입고 및 재고 현황 조회
+- 동일 LOT의 반복 입고를 건별로 등록·조회·정정·취소하고 창고별 재고 현황 조회
 - 완제품·검체·반품·부적합·폐기 기본 창고와 관리자 정의 창고, 부분 수량 창고 이동
 - 창고별 품절, 유통기한 임박·만료 상태 표시
 - 거래처·시약 검색 선택, 선택 이미지 첨부를 포함한 여러 품목 주문 등록·취소 및 상태 관리
@@ -242,6 +242,7 @@ npm run test:integration
 | <code>prisma/migrations/20260723133000_add_manual_defect_replacements/migration.sql</code> | 제품 하자 수동 교환의 구분과 사유 제약을 추가합니다. |
 | <code>prisma/migrations/20260723160000_remove_allergen_min_stock/migration.sql</code> | 더 이상 사용하지 않는 시약별 안전재고 필드와 제약을 제거합니다. |
 | <code>prisma/migrations/20260729140000_add_shipment_item_warehouse/migration.sql</code> | 출고 품목에 실제 출고 창고를 저장하고 기존 출고 이력은 완제품 창고로 보존합니다. |
+| <code>prisma/migrations/20260815090000_add_receiving_records/migration.sql</code> | LOT와 개별 입고 건을 분리하고 기존 LOT를 과거 입고 건으로 이관해 동일 LOT 반복 입고와 정정·취소를 지원합니다. |
 
 ## <code>src/app/</code> 공통 파일
 
@@ -297,7 +298,8 @@ npm run test:integration
 | <code>src/app/movements/</code> | 입고·출고·조정·폐기·복구 이력 조회입니다. |
 | <code>src/app/orders/</code> | 주문 목록·취소와 주문 하위 업무를 묶습니다. |
 | <code>src/app/orders/new/</code> | 여러 시약과 수량을 직접 입력하는 신규 주문 작성입니다. |
-| <code>src/app/receiving/</code> | 신규 LOT 입고 등록입니다. |
+| <code>src/app/receiving/</code> | 동일 LOT 반복 입고와 엑셀 일괄 입고 등록입니다. |
+| <code>src/app/receivings/</code> | 입고 건별 검색·조회와 권한이 보호된 정정·취소 관리입니다. |
 | <code>src/app/replacements/</code> | 유통기한 임박 출고품의 선제 교환 관리입니다. |
 | <code>src/app/shipments/</code> | 출고 대기, LOT 배정, 출고와 출고 취소입니다. |
 | <code>src/app/users/</code> | 관리자용 사용자·역할·계정 상태 관리입니다. |
@@ -404,7 +406,7 @@ npm run test:integration
 
 | 파일 | 역할 |
 |---|---|
-| <code>src/app/receiving/actions.ts</code> | 입고 값·창고와 중복 LOT를 검증해 LOT, 창고 잔액과 입고 이동을 한 트랜잭션으로 저장합니다. |
+| <code>src/app/receiving/actions.ts</code> | 입고 값과 활성 기준정보를 검증해 개별 입고 건, 공통 LOT, 창고 잔액과 입고 이동을 한 트랜잭션으로 저장합니다. |
 | <code>src/app/receiving/receiving-data.ts</code> | 입고 폼의 활성 시약 목록을 조회하고 개발용 샘플 fallback을 처리합니다. |
 | <code>src/app/receiving/page.tsx</code> | <code>/receiving</code> 시약·LOT·수량·창고·입고일·유통기한 등록 화면입니다. |
 
@@ -496,6 +498,7 @@ UI와 데이터 영속화 실행에서 분리한 입력 정규화와 핵심 업�
 | <code>src/services/order-create-service.ts</code> | 활성 기준정보를 확인하고 날짜별 주문번호를 발급해 주문과 감사를 원자 생성합니다. |
 | <code>src/services/order-service.ts</code> | 미출고 주문만 동시성에 안전하게 취소하고 감사 로그를 남깁니다. |
 | <code>src/services/replacement-service.ts</code> | 교환 확정·제외와 정책 기반 FEFO 교환 출고 완료·감사를 처리합니다. |
+| <code>src/services/receiving-service.ts</code> | 동일 LOT 반복 입고, 미사용 입고의 LOT 재귀속·정정·취소, 창고 잔액·원장·감사 갱신을 원자 처리합니다. |
 | <code>src/services/shipment-service.ts</code> | FEFO/지정 LOT 출고와 재고·이동·감사 생성, 출고 취소·재고 복구를 처리합니다. |
 | <code>src/services/stock-service.ts</code> | 창고 잔액의 조건부 증감과 이동 기록을 원자 처리해 음수 재고·동시성 충돌을 막습니다. |
 | <code>src/services/warehouse-transfer-service.test.ts</code> | 부분 이동, 입력·잔액 오류, 비교·갱신 충돌 재시도와 이력 중복 방지를 검증합니다. |

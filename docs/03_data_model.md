@@ -2,7 +2,7 @@
 
 ## 1. 설계 원칙
 
-재고는 항원 단위가 아니라 LOT와 창고의 조합으로 관리한다. `ReagentLot`은 제조번호·유통기한 등 LOT 정체성을 보관하고, 변경 가능한 현재 수량의 단일 원천은 `WarehouseStock.quantity`이다.
+재고는 항원 단위가 아니라 LOT와 창고의 조합으로 관리한다. `ReagentLot`은 제조번호·유통기한 등 LOT 정체성을 보관하고, `Receiving`은 같은 LOT가 여러 번 들어온 입고 건을 각각 보관한다. 변경 가능한 현재 수량의 단일 원천은 `WarehouseStock.quantity`이다.
 
 LOT는 다음 값의 조합으로 식별한다.
 
@@ -48,12 +48,31 @@ LOT는 다음 값의 조합으로 식별한다.
 | allergenId | 항원 ID |
 | lotNo | 제조번호 |
 | expirationDate | 유통기한 |
-| receivedDate | 입고일 |
-| initialQuantity | 최초 입고수량 |
+| receivedDate | 정상 입고 건 중 가장 이른 입고일 |
+| initialQuantity | 정상 입고 건 수량 합계 |
 | memo | 메모 |
 | isActive | 사용 여부 |
 | createdAt | 생성일시 |
 | updatedAt | 수정일시 |
+
+### 2.3.1 개별 입고 Receiving
+
+| 필드 | 설명 |
+|---|---|
+| id | 입고 건 ID |
+| reagentLotId | 공통 LOT ID |
+| warehouse | 입고 창고 코드 |
+| quantity | 해당 입고 건 수량 |
+| receivedDate | 해당 입고일 |
+| memo | 입고 검수 메모 |
+| origin | 직접·엑셀·기존 데이터 구분 |
+| status | 정상 또는 취소 |
+| createdBy | 등록자 ID |
+| cancelledBy | 취소 처리자 ID |
+| cancellationReason | 취소 사유 |
+| cancelledAt | 취소일시 |
+
+동일한 `allergenId + lotNo + expirationDate` 조합은 하나의 `ReagentLot`을 공유하지만 `Receiving` 행은 횟수 제한 없이 생성할 수 있다. 후속 재고처리가 없는 개별 입고의 시약·제조번호·유통기한을 정정하면 해당 입고와 수량·원장을 올바른 기존 또는 신규 LOT로 재귀속한다. 입고 정정과 취소는 원장 이력을 보정하고 감사 로그를 추가한다.
 
 ### 2.4 창고재고 WarehouseStock
 
@@ -238,6 +257,7 @@ LOT는 다음 값의 조합으로 식별한다.
 | OrderImage.orderId unique | 주문당 첨부 이미지 1개 |
 | OrderImage 검증 제약 | JPEG/PNG/WebP, 1~3MB, 메타 크기와 실제 바이트 크기 일치 |
 | ReagentLot unique | allergenId + lotNo + expirationDate 중복 불가 |
+| Receiving.quantity > 0 | 개별 입고수량은 양수 |
 | WarehouseStock primary key | reagentLotId + warehouse 중복 불가 |
 | WarehouseStock.quantity >= 0 | 창고별 재고 음수 불가 |
 | Warehouse.code unique | 창고 코드 중복 불가 |
@@ -252,6 +272,8 @@ LOT는 다음 값의 조합으로 식별한다.
 | Allergen | name | 항원명 검색 |
 | ReagentLot | lotNo | 제조번호 검색 |
 | ReagentLot | expirationDate | 유통기한 임박 조회 |
+| Receiving | reagentLotId + status | LOT별 정상·취소 입고 조회 |
+| Receiving | warehouse + receivedDate | 창고·기간별 입고 조회 |
 | WarehouseStock | warehouse + quantity | 창고별 가용·부족 재고 조회 |
 | Order | status | 출고대기 주문 조회 |
 | Order | createdAt | 기간별 주문 조회 |

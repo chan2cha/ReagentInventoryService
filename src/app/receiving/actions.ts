@@ -14,6 +14,7 @@ import {
   RECEIVING_IMPORT_FILE_LIMIT,
   ReceivingImportError
 } from "@/domain/receiving-import";
+import { registerReceiving } from "@/services/receiving-service";
 
 function formDate(value: string) {
   return new Date(`${value}T00:00:00.000Z`);
@@ -32,7 +33,7 @@ export async function createReceivingLot(formData: FormData) {
   const expirationDateRaw = formString(formData, "expirationDate");
   const warehouseRaw = formString(formData, "warehouse") || "FINISHED_GOODS";
   const memo = formString(formData, "memo");
-  const quantity = Number.parseInt(quantityRaw, 10);
+  const quantity = Number(quantityRaw);
 
   if (!allergenId) {
     await fail("시약을 선택하세요.");
@@ -42,7 +43,7 @@ export async function createReceivingLot(formData: FormData) {
     await fail("제조번호를 입력하세요.");
   }
 
-  if (!Number.isInteger(quantity) || quantity < 1) {
+  if (!/^\d+$/.test(quantityRaw) || !Number.isSafeInteger(quantity) || quantity < 1) {
     await fail("입고 수량은 1개 이상이어야 합니다.");
   }
 
@@ -67,9 +68,10 @@ export async function createReceivingLot(formData: FormData) {
 
   try {
     await prisma.$transaction(async (tx) => {
-      const allergen = await tx.allergen.findUnique({
+      const allergen = await tx.allergen.findFirst({
         where: {
-          id: allergenId
+          id: allergenId,
+          isActive: true
         }
       });
 
@@ -77,54 +79,27 @@ export async function createReceivingLot(formData: FormData) {
         throw new Error("ALLERGEN_NOT_FOUND");
       }
 
-      const existingLot = await tx.reagentLot.findUnique({
-        where: {
-          allergenId_lotNo_expirationDate: {
-            allergenId,
-            lotNo,
-            expirationDate
-          }
-        }
+      const receiving = await registerReceiving(tx, {
+        actorId: user.id,
+        allergenId,
+        lotNo,
+        quantity,
+        receivedDate,
+        expirationDate,
+        warehouse: warehouseRaw,
+        memo,
+        origin: "MANUAL"
       });
-
-      if (existingLot) {
-        throw new Error("DUPLICATE_LOT");
-      }
-
-      const lot = await tx.reagentLot.create({
+      await tx.auditLog.create({
         data: {
-          allergenId,
-          lotNo,
-          receivedDate,
-          expirationDate,
-          initialQuantity: quantity,
-          memo: memo || null,
-          isActive: true
+          action: "RECEIVING_CREATE",
+          entityType: "RECEIVING",
+          entityId: receiving.id,
+          description: `${lotNo} ${quantity}개 입고 등록`,
+          actorId: user.id
         }
       });
-
-      await tx.warehouseStock.create({
-        data: {
-          reagentLotId: lot.id,
-          warehouse: warehouseRaw,
-          quantity
-        }
-      });
-
-      await tx.stockMovement.create({
-        data: {
-          reagentLotId: lot.id,
-          type: "IN",
-          quantity,
-          warehouse: warehouseRaw,
-          destinationWarehouse: null,
-          reason: memo || "입고 등록",
-          refType: "RECEIVING",
-          refId: lot.id,
-          createdBy: user.id
-        }
-      });
-    });
+    }, { isolationLevel: "Serializable" });
   } catch (error) {
     unstable_rethrow(error);
 
@@ -132,12 +107,8 @@ export async function createReceivingLot(formData: FormData) {
       await fail("입고 등록 권한이 없습니다.");
     }
 
-    if (error instanceof Error && error.message === "DUPLICATE_LOT") {
-      await fail("동일한 시약, 제조번호, 유통기한의 입고분이 이미 있습니다.");
-    }
-
     if (error instanceof Error && error.message === "ALLERGEN_NOT_FOUND") {
-      await fail("선택한 시약을 찾을 수 없습니다.");
+      await fail("사용 중인 시약을 찾을 수 없습니다.");
     }
 
     await fail("입고 저장 중 오류가 발생했습니다. 연결 상태를 확인하세요.");
@@ -146,9 +117,10 @@ export async function createReceivingLot(formData: FormData) {
   revalidatePath("/lots");
   revalidatePath("/movements");
   revalidatePath("/receiving");
+  revalidatePath("/receivings");
   revalidatePath("/shipments");
   revalidatePath("/replacements");
-  redirect("/lots");
+  redirect("/receivings");
 }
 
 export async function importReceivingLots(formData: FormData) {
@@ -188,8 +160,6 @@ export async function importReceivingLots(formData: FormData) {
         allergenByName.set(allergen.name, allergen.id);
       }
       const warehouseCodeByName = new Map(warehouses.map((warehouse) => [warehouse.name, warehouse.code]));
-      const keys = new Map<string, number>();
-
       for (const row of rows) {
         if (duplicateAllergenNames.has(row.allergenName)) {
           throw new ReceivingImportError(`${row.rowNumber}행 시약명: 같은 이름의 시약이 여러 개입니다. 시약 정보를 정리한 후 다시 시도하세요.`);
@@ -201,61 +171,19 @@ export async function importReceivingLots(formData: FormData) {
         if (!warehouseCodeByName.has(row.warehouseName)) {
           throw new ReceivingImportError(`${row.rowNumber}행 입고창고명: 사용 중인 창고를 찾을 수 없습니다.`);
         }
-        const key = `${allergenId}\u0000${row.lotNo}\u0000${row.expirationDate.toISOString()}`;
-        const firstRow = keys.get(key);
-        if (firstRow) {
-          throw new ReceivingImportError(`${row.rowNumber}행: ${firstRow}행과 동일한 입고분입니다.`);
-        }
-        keys.set(key, row.rowNumber);
-      }
-
-      const existingLots = await tx.reagentLot.findMany({
-        where: {
-          OR: rows.map((row) => ({
-            allergenId: allergenByName.get(row.allergenName)!,
-            lotNo: row.lotNo,
-            expirationDate: row.expirationDate
-          }))
-        },
-        select: { allergenId: true, lotNo: true, expirationDate: true }
-      });
-      if (existingLots.length > 0) {
-        const duplicate = existingLots[0];
-        const row = rows.find((candidate) =>
-          allergenByName.get(candidate.allergenName) === duplicate.allergenId &&
-          candidate.lotNo === duplicate.lotNo &&
-          candidate.expirationDate.getTime() === duplicate.expirationDate.getTime()
-        );
-        throw new ReceivingImportError(`${row?.rowNumber ?? "?"}행: 이미 등록된 입고분입니다.`);
       }
 
       for (const row of rows) {
-        const lot = await tx.reagentLot.create({
-          data: {
-            allergenId: allergenByName.get(row.allergenName)!,
-            lotNo: row.lotNo,
-            receivedDate: row.receivedDate,
-            expirationDate: row.expirationDate,
-            initialQuantity: row.quantity,
-            memo: row.memo || null,
-            isActive: true
-          }
-        });
-        await tx.warehouseStock.create({
-          data: { reagentLotId: lot.id, warehouse: warehouseCodeByName.get(row.warehouseName)!, quantity: row.quantity }
-        });
-        await tx.stockMovement.create({
-          data: {
-            reagentLotId: lot.id,
-            type: "IN",
-            quantity: row.quantity,
-            warehouse: warehouseCodeByName.get(row.warehouseName)!,
-            destinationWarehouse: null,
-            reason: row.memo || "엑셀 일괄 입고 등록",
-            refType: "RECEIVING_IMPORT",
-            refId: lot.id,
-            createdBy: user.id
-          }
+        await registerReceiving(tx, {
+          actorId: user.id,
+          allergenId: allergenByName.get(row.allergenName)!,
+          lotNo: row.lotNo,
+          quantity: row.quantity,
+          receivedDate: row.receivedDate,
+          expirationDate: row.expirationDate,
+          warehouse: warehouseCodeByName.get(row.warehouseName)!,
+          memo: row.memo,
+          origin: "IMPORT"
         });
       }
 
@@ -272,14 +200,15 @@ export async function importReceivingLots(formData: FormData) {
     revalidatePath("/lots");
     revalidatePath("/movements");
     revalidatePath("/receiving");
+    revalidatePath("/receivings");
     revalidatePath("/shipments");
     revalidatePath("/replacements");
-    return redirectWithFlash("/receiving", "success", `${rows.length}건의 입고를 일괄 등록했습니다.`);
+    return redirectWithFlash("/receivings", "success", `${rows.length}건의 입고를 일괄 등록했습니다.`);
   } catch (error) {
     unstable_rethrow(error);
     if (error instanceof ReceivingImportError) await fail(error.message);
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
-      await fail("등록 중 다른 요청과 중복된 입고분이 생겼습니다. 파일을 다시 확인하세요.");
+      await fail("동시에 같은 LOT가 등록되어 충돌했습니다. 잠시 후 다시 시도하세요.");
     }
     await fail("엑셀 입고 등록 중 오류가 발생했습니다. 파일과 연결 상태를 확인하세요.");
   }

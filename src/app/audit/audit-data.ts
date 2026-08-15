@@ -15,7 +15,10 @@ const actionLabels: Record<string, string> = {
   MOVEMENT_EXPORT: "입출고이력 엑셀 생성",
   ORDER_EXPORT: "주문내역 엑셀 생성",
   COMBINED_EXPORT: "업무자료 통합 엑셀 생성",
-  RECEIVING_IMPORT: "입고 엑셀 일괄 등록"
+  RECEIVING_IMPORT: "입고 엑셀 일괄 등록",
+  RECEIVING_CREATE: "입고 등록",
+  RECEIVING_UPDATE: "입고 정정",
+  RECEIVING_VOID: "입고 취소"
 };
 
 export async function getAuditRows(requestedPage: number, q = "") {

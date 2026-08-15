@@ -30,6 +30,7 @@ function revalidateAllergenPaths() {
   revalidatePath("/allergens");
   revalidatePath("/lots");
   revalidatePath("/receiving");
+  revalidatePath("/receivings");
   revalidatePath("/orders/new");
 }
 
