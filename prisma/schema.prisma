@@ -57,6 +57,17 @@ enum ReturnDisposition {
   NOT_COLLECTED
 }
 
+enum ReceivingOrigin {
+  MANUAL
+  IMPORT
+  LEGACY
+}
+
+enum ReceivingStatus {
+  ACTIVE
+  CANCELLED
+}
+
 enum StockMovementType {
   IN
   OUT
@@ -84,6 +95,8 @@ model User {
   auditLogs             AuditLog[]
   replacementsCreated   Replacement[]   @relation("ReplacementCreatedBy")
   replacementsCompleted Replacement[]   @relation("ReplacementCompletedBy")
+  receivingsCreated     Receiving[]     @relation("ReceivingCreatedBy")
+  receivingsCancelled   Receiving[]     @relation("ReceivingCancelledBy")
 }
 
 model AuditLog {
@@ -130,10 +143,37 @@ model ReagentLot {
   shipmentItems   ShipmentItem[]
   stockMovements  StockMovement[]
   warehouseStocks WarehouseStock[]
+  receivings      Receiving[]
 
   @@unique([allergenId, lotNo, expirationDate])
   @@index([lotNo])
   @@index([expirationDate])
+}
+
+model Receiving {
+  id                 String          @id @default(cuid())
+  reagentLotId       String
+  warehouse          String
+  quantity           Int
+  receivedDate       DateTime
+  memo               String?
+  origin             ReceivingOrigin @default(MANUAL)
+  status             ReceivingStatus @default(ACTIVE)
+  createdBy          String?
+  cancelledBy        String?
+  cancellationReason String?
+  cancelledAt        DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  reagentLot         ReagentLot      @relation(fields: [reagentLotId], references: [id], onDelete: Restrict)
+  creator            User?           @relation("ReceivingCreatedBy", fields: [createdBy], references: [id])
+  canceller          User?           @relation("ReceivingCancelledBy", fields: [cancelledBy], references: [id])
+
+  @@index([reagentLotId, status])
+  @@index([receivedDate])
+  @@index([warehouse, receivedDate])
+  @@index([createdBy])
+  @@index([cancelledBy])
 }
 
 model WarehouseStock {

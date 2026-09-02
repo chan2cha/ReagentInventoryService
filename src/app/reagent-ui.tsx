@@ -48,7 +48,7 @@ type ShellProps = {
   children: React.ReactNode;
 };
 
-type AppRoute = "/" | "/lots" | "/receiving" | "/orders" | "/shipments" | "/replacements" | "/clients" | "/allergens" | "/warehouses" | "/movements" | "/exports" | "/audit" | "/users" | "/account/password" | "/access-denied";
+type AppRoute = "/" | "/lots" | "/receiving" | "/receivings" | "/orders" | "/shipments" | "/replacements" | "/clients" | "/allergens" | "/warehouses" | "/movements" | "/exports" | "/audit" | "/users" | "/account/password" | "/access-denied";
 type ActionRoute = AppRoute | "/orders/new";
 
 type NavItem = { href: AppRoute; label: string; icon: LucideIcon; capability?: Capability };
@@ -64,7 +64,7 @@ const navGroups: NavGroup[] = [
     label: "재고 운영",
     items: [
       { href: "/lots", label: "재고 현황", icon: Boxes },
-      { href: "/receiving", label: "입고 등록", icon: PackagePlus, capability: "STOCK_WRITE" },
+      { href: "/receivings", label: "입고 관리", icon: PackagePlus },
       { href: "/movements", label: "입출고 이력", icon: History }
     ]
   },

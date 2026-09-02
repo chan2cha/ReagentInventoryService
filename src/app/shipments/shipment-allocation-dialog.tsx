@@ -122,6 +122,7 @@ function AllocationItemEditor({
           <tr>
             <th>제조번호</th>
             <th>창고</th>
+            <th>입고일자</th>
             <th>유통기한</th>
             <th>현재고</th>
             <th>기본 배정</th>
@@ -133,6 +134,7 @@ function AllocationItemEditor({
           {item.lots.map((lot) => <tr className={(quantities[lot.id] ?? 0) > 0 ? "allocation-selected-row" : undefined} key={lot.id}>
             <td>{lot.lotNo}<input name="lotId" type="hidden" value={lot.lotId} /><input name="warehouse" type="hidden" value={lot.warehouse} /></td>
             <td><span className="warehouse-label">{lot.warehouseName}</span></td>
+            <td>{lot.receivedDate}</td>
             <td>{lot.expirationDate}</td>
             <td>{lot.currentQuantity}</td>
             <td>{lot.recommendedQuantity > 0 ? <span className="allocation-recommended">추천 {lot.recommendedQuantity}개</span> : "대체 가능"}</td>
@@ -166,7 +168,7 @@ function AllocationItemEditor({
               />
             </td>
           </tr>)}
-          {item.lots.length === 0 ? <tr><td colSpan={7}>출고 가능한 LOT가 없습니다.</td></tr> : null}
+          {item.lots.length === 0 ? <tr><td colSpan={8}>출고 가능한 LOT가 없습니다.</td></tr> : null}
         </tbody>
       </table>
     </div>

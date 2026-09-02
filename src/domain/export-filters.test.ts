@@ -6,6 +6,7 @@ describe("export query filters", () => {
   it("builds the shared LOT search predicate from a trimmed query", () => {
     expect(buildWarehouseStockWhere({ q: "  EGG  " })).toEqual({
       AND: [
+        { reagentLot: { is: { isActive: true } } },
         { quantity: { gt: 0 } },
         { reagentLot: { is: { OR: [
           { lotNo: { contains: "EGG", mode: "insensitive" } },
@@ -14,17 +15,26 @@ describe("export query filters", () => {
         ] } } }
       ]
     });
-    expect(buildWarehouseStockWhere({ q: "   " })).toEqual({ quantity: { gt: 0 } });
-    expect(buildWarehouseStockWhere({ status: "ALL" })).toEqual({});
-    expect(buildWarehouseStockWhere({ status: "OUT_OF_STOCK" })).toEqual({ quantity: 0 });
+    expect(buildWarehouseStockWhere({ q: "   " })).toEqual({ AND: [
+      { reagentLot: { is: { isActive: true } } },
+      { quantity: { gt: 0 } }
+    ] });
+    expect(buildWarehouseStockWhere({ status: "ALL" })).toEqual({ reagentLot: { is: { isActive: true } } });
+    expect(buildWarehouseStockWhere({ status: "OUT_OF_STOCK" })).toEqual({ AND: [
+      { reagentLot: { is: { isActive: true } } },
+      { quantity: 0 }
+    ] });
     expect(buildWarehouseStockWhere({
       status: "EXPIRED"
-    }, new Date("2026-07-13T03:00:00.000Z"))).toEqual({
-      quantity: { not: 0 },
-      reagentLot: {
-        is: { expirationDate: { lt: new Date("2026-07-13T00:00:00.000Z") } }
+    }, new Date("2026-07-13T03:00:00.000Z"))).toEqual({ AND: [
+      { reagentLot: { is: { isActive: true } } },
+      {
+        quantity: { not: 0 },
+        reagentLot: {
+          is: { expirationDate: { lt: new Date("2026-07-13T00:00:00.000Z") } }
+        }
       }
-    });
+    ] });
 
     const now = new Date("2026-07-13T03:00:00.000Z");
     expect(buildWarehouseStockWhere({
@@ -33,6 +43,7 @@ describe("export query filters", () => {
       warehouse: "FINISHED_GOODS"
     }, now)).toEqual({
       AND: [
+        { reagentLot: { is: { isActive: true } } },
         { reagentLot: { is: { OR: expect.any(Array) } } },
         {
           quantity: { not: 0 },

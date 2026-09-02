@@ -1,4 +1,5 @@
 const { createHash, pbkdf2Sync, randomBytes } = require("crypto");
+const { PrismaPg } = require("@prisma/adapter-pg");
 const { PrismaClient } = require("@prisma/client");
 
 const rotateLegacyAdminOnly = process.argv.includes("--rotate-legacy-admin");
@@ -46,11 +47,7 @@ if (process.env.SEED_DATABASE_TARGET?.trim() !== actualDatabaseTarget) {
 }
 
 const prisma = new PrismaClient({
-  datasources: {
-    db: {
-      url: databaseUrl
-    }
-  }
+  adapter: new PrismaPg({ connectionString: databaseUrl })
 });
 
 const allergenSeeds = [
@@ -399,6 +396,25 @@ async function main() {
         quantity: seed.currentQuantity
       }
     });
+
+    const existingReceiving = await prisma.receiving.findFirst({
+      where: { reagentLotId: lot.id, origin: "LEGACY" },
+      select: { id: true }
+    });
+    const receivingData = {
+      warehouse: "FINISHED_GOODS",
+      quantity: seed.initialQuantity,
+      receivedDate: date(seed.receivedDate),
+      memo: "샘플 초기 입고",
+      origin: "LEGACY",
+      status: "ACTIVE",
+      createdBy: user.id
+    };
+    if (existingReceiving) {
+      await prisma.receiving.update({ where: { id: existingReceiving.id }, data: receivingData });
+    } else {
+      await prisma.receiving.create({ data: { reagentLotId: lot.id, ...receivingData } });
+    }
 
     lotsByNo.set(seed.lotNo, lot);
   }

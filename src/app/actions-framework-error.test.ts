@@ -36,6 +36,7 @@ import { adjustLotStock, transferLotWarehouse } from "@/app/lots/actions";
 import { cancelOrder, updateOrder, updateOrderMetadata } from "@/app/orders/actions";
 import { createOrder } from "@/app/orders/new/actions";
 import { createReceivingLot } from "@/app/receiving/actions";
+import { updateReceiving, voidReceiving } from "@/app/receivings/actions";
 import { cancelShipment, shipOrder, updateShipment } from "@/app/shipments/actions";
 
 function redirectError(path: string): unknown {
@@ -96,6 +97,14 @@ describe("Server Action framework error handling", () => {
         receivedDate: "2026-07-01",
         expirationDate: "2026-07-02"
       }))
+    ],
+    [
+      "receiving update",
+      () => updateReceiving(formData({ receivingId: "receiving-1" }))
+    ],
+    [
+      "receiving cancellation",
+      () => voidReceiving(formData({ receivingId: "receiving-1", reason: "test" }))
     ],
     [
       "stock adjustment",

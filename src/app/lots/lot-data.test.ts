@@ -68,11 +68,16 @@ describe("getLotRows status filtering", () => {
 
     await getLotRows(1);
     expect(mocks.count).toHaveBeenLastCalledWith({
-      where: { quantity: { gt: 0 } }
+      where: { AND: [
+        { reagentLot: { is: { isActive: true } } },
+        { quantity: { gt: 0 } }
+      ] }
     });
 
     await getLotRows(1, "", "ALL");
-    expect(mocks.count).toHaveBeenLastCalledWith({ where: {} });
+    expect(mocks.count).toHaveBeenLastCalledWith({
+      where: { reagentLot: { is: { isActive: true } } }
+    });
   });
 
   it("applies the selected inventory sort with stable tie breakers", async () => {

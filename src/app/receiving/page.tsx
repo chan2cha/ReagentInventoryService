@@ -22,14 +22,14 @@ export default async function ReceivingPage() {
 
   return (
     <AppShell
-      active="/receiving"
+      active="/receivings"
       title="입고 등록"
       description="새로 들어온 시약의 제조번호, 수량과 보관 창고를 등록합니다."
     >
       <FlashMessage value={flash} />
       <Panel title="입고 안내" note="저장 전 확인 사항">
         <OperationGuide items={[
-          { title: "중복 등록 방지", description: "동일 시약·제조번호·유통기한 조합은 한 번만 등록할 수 있습니다.", icon: guideIcons.ShieldCheck },
+          { title: "동일 LOT 재입고", description: "같은 시약·제조번호·유통기한 제품도 입고 건별로 나누어 등록할 수 있습니다.", icon: guideIcons.ShieldCheck },
           { title: "수량 입력 기준", description: "입고 수량은 1개 이상으로 입력하세요.", icon: guideIcons.PackageCheck },
           { title: "창고 선택", description: "입고 수량이 처음 보관될 창고를 선택하세요.", icon: guideIcons.PackageCheck },
           { title: "저장 결과", description: "저장 즉시 선택한 창고의 재고와 입고 이력에 함께 반영됩니다.", tone: "success" },

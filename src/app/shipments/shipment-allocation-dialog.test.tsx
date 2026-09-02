@@ -17,6 +17,7 @@ const lots = [
     lotNo: "LOT-SHARED",
     warehouse: "FINISHED_GOODS",
     warehouseName: "완제품",
+    receivedDate: "2026-07-01",
     expirationDate: "2026-08-01",
     currentQuantity: 3,
     recommendedQuantity: 3
@@ -27,6 +28,7 @@ const lots = [
     lotNo: "LOT-SHARED",
     warehouse: "SAMPLE",
     warehouseName: "검체",
+    receivedDate: "2026-07-15",
     expirationDate: "2026-09-01",
     currentQuantity: 10,
     recommendedQuantity: 2
@@ -75,6 +77,10 @@ describe("ShipmentAllocationDialog", () => {
     expect(markup).toContain("이 제조번호 선택");
     expect(markup).toContain("완제품");
     expect(markup).toContain("검체");
+    expect(markup.indexOf("<th>창고</th>")).toBeLessThan(markup.indexOf("<th>입고일자</th>"));
+    expect(markup.indexOf("<th>입고일자</th>")).toBeLessThan(markup.indexOf("<th>유통기한</th>"));
+    expect(markup).toContain("2026-07-01");
+    expect(markup).toContain("2026-07-15");
     expect(markup).toContain("추천안 복원");
     expect(markup).toContain("배정 5개 · 배정 완료");
     expect(markup).toContain('name="lotId"');

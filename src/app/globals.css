@@ -2208,6 +2208,28 @@ a {
   margin-top: 4px;
 }
 
+.receiving-cancellation-reason {
+  color: var(--text);
+  display: grid;
+  font-size: 13px;
+  font-weight: 800;
+  gap: 7px;
+}
+
+.receiving-cancellation-reason input {
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  font: inherit;
+  min-height: 42px;
+  padding: 9px 11px;
+  width: 100%;
+}
+
+.receiving-cancellation-reason input:focus {
+  border-color: var(--danger);
+  outline: 3px solid rgba(185, 28, 28, 0.12);
+}
+
 .replacement-defect-dialog { max-width:620px; }
 .replacement-defect-dialog-note { color:var(--muted); font-size:13px; line-height:1.55; margin:0; }
 .replacement-policy-dialog { max-width:520px; }

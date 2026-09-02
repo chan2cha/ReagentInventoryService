@@ -35,6 +35,7 @@ export type ShipmentAllocationItemRow = {
     lotNo: string;
     warehouse: string;
     warehouseName: string;
+    receivedDate: string;
     expirationDate: string;
     currentQuantity: number;
     recommendedQuantity: number;
@@ -238,6 +239,7 @@ export async function getShipmentPageData(
               lotNo: stock.reagentLot.lotNo,
               warehouse: stock.warehouse,
               warehouseName: warehouseNames.get(stock.warehouse) ?? stock.warehouse,
+              receivedDate: stock.reagentLot.receivedDate.toISOString().slice(0, 10),
               expirationDate: stock.reagentLot.expirationDate.toISOString().slice(0, 10),
               currentQuantity: stock.quantity,
               recommendedQuantity
