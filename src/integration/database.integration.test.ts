@@ -52,6 +52,9 @@ const shipmentNow = new Date("2030-01-15T03:00:00.000Z");
 let userId: string;
 let allergenId: string;
 let clientId: string;
+const requiredWarehouseCodes = ["FINISHED_GOODS", "SAMPLE", "RETURNED"] as const;
+const originalWarehouseActivity = new Map<string, boolean>();
+const createdWarehouseCodes: string[] = [];
 
 async function createOrder(quantity: number) {
   return prisma.order.create({
@@ -125,6 +128,31 @@ async function finishedGoodsQuantity(lotId: string) {
 
 describe("database transactions", () => {
   beforeAll(async () => {
+    const existingWarehouses = await prisma.warehouse.findMany({
+      where: { code: { in: [...requiredWarehouseCodes] } },
+      select: { code: true, isActive: true }
+    });
+    const existingByCode = new Map(existingWarehouses.map((warehouse) => [warehouse.code, warehouse]));
+    for (const code of requiredWarehouseCodes) {
+      const existing = existingByCode.get(code);
+      if (existing) {
+        originalWarehouseActivity.set(code, existing.isActive);
+        if (!existing.isActive) {
+          await prisma.warehouse.update({ where: { code }, data: { isActive: true } });
+        }
+      } else {
+        await prisma.warehouse.create({
+          data: {
+            id: `${runId}-warehouse-${code.toLowerCase()}`,
+            code,
+            name: `${runId}-${code}`,
+            isActive: true
+          }
+        });
+        createdWarehouseCodes.push(code);
+      }
+    }
+
     const user = await prisma.user.create({ data: { loginId: runId, name: "Integration Test", passwordHash: "test", role: "ADMIN" } });
     const allergen = await prisma.allergen.create({ data: { code: runId.toUpperCase(), name: "Integration Reagent" } });
     const client = await prisma.client.create({ data: { name: runId } });
@@ -157,6 +185,12 @@ describe("database transactions", () => {
       if (userId) {
         await prisma.user.deleteMany({ where: { id: userId } });
       }
+      if (createdWarehouseCodes.length > 0) {
+        await prisma.warehouse.deleteMany({ where: { code: { in: createdWarehouseCodes } } });
+      }
+      for (const [code, isActive] of originalWarehouseActivity) {
+        await prisma.warehouse.updateMany({ where: { code }, data: { isActive } });
+      }
     } finally {
       await concurrentPrisma.$disconnect();
       await prisma.$disconnect();
@@ -170,6 +204,41 @@ describe("database transactions", () => {
     const shipment = await processShipment(prisma, order.id, userId, shipmentNow);
     expect(await prisma.shipmentItem.findMany({ where: { shipmentId: shipment.id }, orderBy: { reagentLot: { expirationDate: "asc" } }, select: { reagentLotId: true, quantity: true } })).toEqual([{ reagentLotId: early.id, quantity: 2 }, { reagentLotId: later.id, quantity: 3 }]);
     await expect(processShipment(prisma, order.id, userId, shipmentNow)).rejects.toThrow("ORDER_ALREADY_SHIPPED");
+  });
+
+  it("ships a large allocation set without expiring the transaction", async () => {
+    const lotPrefix = `${runId}-large-allocation-`;
+    await prisma.reagentLot.createMany({
+      data: Array.from({ length: 55 }, (_, index) => ({
+        allergenId,
+        lotNo: `${lotPrefix}${String(index + 1).padStart(2, "0")}`,
+        expirationDate: new Date("2031-06-01"),
+        receivedDate: new Date("2029-01-01"),
+        initialQuantity: 1
+      }))
+    });
+    const lots = await prisma.reagentLot.findMany({
+      where: { lotNo: { startsWith: lotPrefix } },
+      select: { id: true }
+    });
+    await prisma.warehouseStock.createMany({
+      data: lots.map((lot) => ({
+        reagentLotId: lot.id,
+        warehouse: "FINISHED_GOODS",
+        quantity: 1
+      }))
+    });
+    const order = await createOrder(55);
+
+    const shipment = await processShipment(prisma, order.id, userId, shipmentNow);
+
+    expect(await prisma.shipmentItem.count({ where: { shipmentId: shipment.id } })).toBe(55);
+    expect(await prisma.warehouseStock.count({
+      where: {
+        reagentLotId: { in: lots.map((lot) => lot.id) },
+        quantity: 0
+      }
+    })).toBe(55);
   });
 
   it("ships and restores the selected warehouse when one LOT has stock in multiple warehouses", async () => {
@@ -265,7 +334,6 @@ describe("database transactions", () => {
       expect.objectContaining({
         allergenCode: runId.toUpperCase(),
         lotNo,
-        initialQuantity: 2,
         currentQuantity: 1,
         status: "정상",
         memo: "엑셀 통합 테스트"

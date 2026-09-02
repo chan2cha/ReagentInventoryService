@@ -21,7 +21,9 @@ describe("runSerializableTransaction", () => {
     )).resolves.toBe("completed");
     expect(transaction).toHaveBeenCalledTimes(2);
     expect(transaction).toHaveBeenLastCalledWith(expect.any(Function), {
-      isolationLevel: "Serializable"
+      isolationLevel: "Serializable",
+      maxWait: 5_000,
+      timeout: 30_000
     });
   });
 
@@ -54,5 +56,16 @@ describe("runSerializableTransaction", () => {
       2
     )).rejects.toThrow("TRANSACTION_CONFLICT");
     expect(conflictedTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it("maps an interactive transaction timeout without retrying it", async () => {
+    const transaction = vi.fn().mockRejectedValue({ code: "P2028" });
+
+    await expect(runSerializableTransaction(
+      databaseWith(transaction),
+      vi.fn(),
+      3
+    )).rejects.toThrow("TRANSACTION_TIMEOUT");
+    expect(transaction).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,6 +1,8 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 const DEFAULT_MAX_ATTEMPTS = 3;
+const DEFAULT_MAX_WAIT_MS = 5_000;
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 export class RetryableTransactionError extends Error {
   constructor() {
@@ -21,6 +23,10 @@ function isRetryable(error: unknown) {
   return error instanceof RetryableTransactionError || prismaErrorCode(error) === "P2034";
 }
 
+function isTransactionTimeout(error: unknown) {
+  return prismaErrorCode(error) === "P2028";
+}
+
 export async function runSerializableTransaction<T>(
   db: PrismaClient,
   operation: (tx: Prisma.TransactionClient) => Promise<T>,
@@ -29,9 +35,17 @@ export async function runSerializableTransaction<T>(
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       return await db.$transaction(operation, {
-        isolationLevel: "Serializable"
+        isolationLevel: "Serializable",
+        maxWait: DEFAULT_MAX_WAIT_MS,
+        timeout: DEFAULT_TIMEOUT_MS
       });
     } catch (error) {
+      // Do not retry an expired interactive transaction. Surface a stable error
+      // so callers can report the timeout without hiding it as a connection issue.
+      if (isTransactionTimeout(error)) {
+        throw new Error("TRANSACTION_TIMEOUT", { cause: error });
+      }
+
       if (!isRetryable(error)) {
         throw error;
       }

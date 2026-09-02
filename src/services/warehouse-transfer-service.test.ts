@@ -53,7 +53,9 @@ describe("transferWarehouseStock", () => {
     });
 
     expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
-      isolationLevel: "Serializable"
+      isolationLevel: "Serializable",
+      maxWait: 5_000,
+      timeout: 30_000
     });
     expect(tx.warehouseStock.updateMany).toHaveBeenCalledWith({
       where: {

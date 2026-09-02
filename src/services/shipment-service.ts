@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import type { OrderImageUpload } from "../domain/order-image";
 import { addDateOnlyDays, dateOnlyUtc, koreaDateKey } from "../lib/date";
 import { RetryableTransactionError, runSerializableTransaction } from "../lib/transaction";
@@ -321,32 +321,44 @@ export async function processShipment(
       throw new Error("PARTIAL_SHIPMENT_MEMO_REQUIRED");
     }
 
-    for (const allocation of allocations) {
-      const deduction = await tx.warehouseStock.updateMany({
-        where: {
-          reagentLotId: allocation.lotId,
-          warehouse: allocation.warehouse,
-          quantity: {
-            gte: allocation.quantity
-          },
-          reagentLot: {
-            is: {
-              expirationDate: { gte: today },
-              receivedDate: { lt: tomorrow },
-              isActive: true
-            }
-          }
-        },
-        data: {
-          quantity: {
-            decrement: allocation.quantity
-          }
-        }
-      });
+    // Deduct every selected LOT in one statement. Besides reducing remote DB
+    // round trips, the returned row count keeps the previous all-or-nothing
+    // availability check: any stale or insufficient allocation aborts the tx.
+    const requestedAllocations = Prisma.join(
+      allocations.map((allocation) => Prisma.sql`(
+        ${allocation.lotId}::text,
+        ${allocation.warehouse}::text,
+        ${allocation.quantity}::integer
+      )`)
+    );
+    const deductedAllocations = await tx.$queryRaw<Array<{
+      reagentLotId: string;
+      warehouse: string;
+    }>>(Prisma.sql`
+      WITH requested("reagentLotId", warehouse, quantity) AS (
+        VALUES ${requestedAllocations}
+      ), deducted AS (
+        UPDATE "WarehouseStock" AS stock
+        SET quantity = stock.quantity - requested.quantity
+        FROM requested
+        JOIN "ReagentLot" AS lot
+          ON lot.id = requested."reagentLotId"
+        JOIN "Warehouse" AS warehouse_master
+          ON warehouse_master.code = requested.warehouse
+        WHERE stock."reagentLotId" = requested."reagentLotId"
+          AND stock.warehouse = requested.warehouse
+          AND stock.quantity >= requested.quantity
+          AND lot."isActive" = true
+          AND lot."expirationDate" >= ${today}
+          AND lot."receivedDate" < ${tomorrow}
+          AND warehouse_master."isActive" = true
+        RETURNING stock."reagentLotId", stock.warehouse
+      )
+      SELECT "reagentLotId", warehouse FROM deducted
+    `);
 
-      if (deduction.count !== 1) {
-        throw new Error("ALLOCATION_UNAVAILABLE");
-      }
+    if (deductedAllocations.length !== allocations.length) {
+      throw new Error("ALLOCATION_UNAVAILABLE");
     }
 
     const allocationDescription = selectedAllocations

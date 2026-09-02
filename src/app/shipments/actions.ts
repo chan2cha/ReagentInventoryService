@@ -15,6 +15,26 @@ async function fail(message: string): Promise<never> {
   return redirectWithFlash("/shipments", "error", message);
 }
 
+function safeErrorDetails(error: unknown) {
+  const record = typeof error === "object" && error !== null
+    ? error as { code?: unknown; cause?: unknown }
+    : null;
+  const cause = record?.cause && typeof record.cause === "object"
+    ? record.cause as { code?: unknown }
+    : null;
+  const redactUrls = (value: string) => value.replace(
+    /postgres(?:ql)?:\/\/[^\s]+/gi,
+    "[REDACTED_DATABASE_URL]"
+  );
+
+  return {
+    name: error instanceof Error ? error.name : typeof error,
+    message: error instanceof Error ? redactUrls(error.message) : "Non-Error thrown",
+    code: typeof record?.code === "string" ? record.code : undefined,
+    causeCode: typeof cause?.code === "string" ? cause.code : undefined
+  };
+}
+
 export async function shipOrder(formData: FormData) {
   return confirmShipment(formData);
 }
@@ -156,6 +176,20 @@ export async function confirmShipment(formData: FormData) {
       await fail("다른 재고 처리와 겹쳤습니다. 잠시 후 다시 시도하세요.");
     }
 
+    if (error instanceof Error && error.message === "TRANSACTION_TIMEOUT") {
+      console.error("SHIPMENT_PROCESS_TIMEOUT", {
+        orderId,
+        allocationCount: allocations.length,
+        error: safeErrorDetails(error)
+      });
+      await fail("출고 품목이 많아 처리 시간이 초과되었습니다. 잠시 후 다시 시도하세요.");
+    }
+
+    console.error("SHIPMENT_PROCESS_FAILED", {
+      orderId,
+      allocationCount: allocations.length,
+      error: safeErrorDetails(error)
+    });
     await fail("출고 처리 중 오류가 발생했습니다. 연결 상태를 확인하세요.");
   }
 
