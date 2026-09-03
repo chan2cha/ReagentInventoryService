@@ -42,6 +42,8 @@ describe("OrderManagementDialog", () => {
     />);
 
     expect(markup).toContain("주문 수정 및 삭제");
+    expect(markup).toContain('class="dialog-content"');
+    expect(markup).not.toContain("<dialog open");
     expect(markup).toContain("수정 저장");
     expect(markup).toContain("주문 삭제");
     expect(markup).toContain("긴급");

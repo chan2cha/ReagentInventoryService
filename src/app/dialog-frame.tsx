@@ -61,7 +61,7 @@ export function DialogFrame({
         <div><p className="eyebrow">{eyebrow}</p><h2 id={titleId}>{title}</h2>{subtitle}</div>
         <button aria-label="닫기" className="dialog-close" onClick={close} type="button"><X size={19} /></button>
       </header>
-      {children}
+      <div className="dialog-content">{children}</div>
     </dialog>
   </>;
 }

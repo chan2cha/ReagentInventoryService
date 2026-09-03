@@ -51,7 +51,7 @@ export default async function ShipmentsPage({
         ]} />
       </Panel>
 
-      <div className="dashboard-grid">
+      <div className="dashboard-grid shipment-page-grid">
         <Panel title="출고 대기 주문" note={shipmentSourceLabel(orders)}>
           <nav aria-label="출고 대기 주문 구분" className="shipment-order-tabs">
             <ProgressLink aria-current={ordersOrigin === "MANUAL" ? "page" : undefined} href={orderTabHref("MANUAL")}>신규주문</ProgressLink>
@@ -98,7 +98,7 @@ export default async function ShipmentsPage({
         </Panel>
       </div>
 
-      <div className="dashboard-grid lower">
+      <div className="dashboard-grid shipment-page-grid lower">
         <Panel title="최근 출고 내역" note={shipmentSourceLabel(shipmentHistory)}>
           <TableSearch pathname="/shipments" paramName="historyQ" placeholder="주문번호, 거래처, 시약 검색" preserve={{ ordersOrigin, ordersPage: params?.ordersPage, ordersQ: params?.ordersQ }} value={params?.historyQ} />
           <Table>

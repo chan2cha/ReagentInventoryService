@@ -396,6 +396,10 @@ a {
 .shipment-order-tabs a[aria-current="page"] { border-bottom-color:var(--primary); color:var(--primary-strong); }
 .shipment-order-tabs a:focus-visible { outline:3px solid rgba(37,99,235,.2); outline-offset:-2px; }
 
+.shipment-page-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .table-wrap {
   overflow-x: auto;
 }
@@ -1010,27 +1014,21 @@ a {
 
 .registration-dialog.order-management-dialog { max-width: 820px; }
 .registration-dialog.shipment-management-dialog {
-  grid-template-rows: auto minmax(0, 1fr);
   max-height: calc(100vh - 48px);
   max-height: calc(100dvh - 48px);
   max-width: 620px;
-  overflow: hidden;
-}
-.registration-dialog.shipment-management-dialog[open] {
-  display: grid;
 }
 .management-dialog-body {
   max-height: none;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  overflow: visible;
 }
 .registration-dialog.shipment-management-dialog .management-dialog-body .entry-form {
   max-height: none;
   overflow: visible;
 }
-.shipment-management-dialog .form-actions {
+.shipment-management-dialog .form-actions,
+.order-management-dialog .form-actions {
   background: rgba(255, 255, 255, 0.96);
   border-top: 1px solid var(--line);
   bottom: -22px;
@@ -1314,7 +1312,6 @@ a {
 }
 
 .registration-dialog.shipment-allocation-dialog {
-  grid-template-rows: auto minmax(0, 1fr);
   height: min(880px, calc(100vh - 24px));
   height: min(880px, calc(100dvh - 24px));
   max-height: calc(100vh - 24px);
@@ -1323,8 +1320,10 @@ a {
   overflow: hidden;
   width: min(1320px, calc(100vw - 48px));
 }
-.registration-dialog.shipment-allocation-dialog[open] {
+.registration-dialog.shipment-allocation-dialog > .dialog-content {
   display: grid;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .shipment-allocation-dialog > header > div > span {
@@ -1655,8 +1654,6 @@ a {
   border-top: 1px solid var(--line);
   list-style: none;
   margin: 0;
-  max-height: min(380px, 55vh);
-  overflow-y: auto;
   padding: 0;
 }
 
@@ -2193,11 +2190,30 @@ a {
 
 .page-toolbar { display:flex; justify-content:flex-end; margin-bottom:14px; }
 .dialog-trigger { align-items:center; display:inline-flex; gap:7px; }
-.registration-dialog { border:0; border-radius:4px; box-shadow:0 24px 70px rgba(25,38,55,.24); color:var(--text); max-height:calc(100vh - 48px); max-width:520px; padding:0; width:calc(100% - 32px); }
+.registration-dialog { border:0; border-radius:4px; box-shadow:0 24px 70px rgba(25,38,55,.24); color:var(--text); max-height:calc(100vh - 48px); max-height:calc(100dvh - 48px); max-width:520px; overflow:hidden; padding:0; width:calc(100% - 32px); }
+.registration-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr); }
 .registration-dialog::backdrop { background:rgba(24,32,43,.48); }
 .registration-dialog header { align-items:flex-start; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; padding:20px 22px 16px; }
 .registration-dialog h2 { font-size:20px; margin:0; }
-.registration-dialog .entry-form { max-height:calc(100vh - 170px); overflow-y:auto; padding:22px; }
+.registration-dialog > .dialog-content { min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+.registration-dialog .entry-form { max-height:none; overflow:visible; padding:22px; }
+.registration-dialog > .dialog-content > .entry-form > .form-actions:last-child {
+  background:rgba(255,255,255,.96);
+  border-top:1px solid var(--line);
+  bottom:-22px;
+  margin:0 -22px -22px;
+  padding:14px 22px;
+  position:sticky;
+  z-index:2;
+}
+.inventory-management-dialog .stock-adjustment-actions {
+  background:rgba(255,255,255,.96);
+  bottom:-22px;
+  margin:0 -22px -22px;
+  padding:14px 22px;
+  position:sticky;
+  z-index:2;
+}
 .dialog-close { align-items:center; background:#f1f4f7; border:0; border-radius:3px; color:var(--muted); display:flex; height:34px; justify-content:center; width:34px; }
 
 .confirmation-dialog {
@@ -2288,7 +2304,7 @@ a {
 .replacement-page-toolbar { align-items:center; gap:10px; }
 
 .inventory-management-dialog { max-width:600px; }
-.stock-adjustment-form { display:grid; gap:20px; max-height:calc(100vh - 130px); overflow-y:auto; padding:22px; }
+.stock-adjustment-form { display:grid; gap:20px; max-height:none; overflow:visible; padding:22px; }
 .inventory-management-shell { gap:18px; }
 .inventory-management-form { display:grid; gap:20px; }
 .stock-adjustment-summary { background:#f5f8fc; border:1px solid var(--line); border-radius:6px; padding:16px; }
@@ -3177,8 +3193,7 @@ textarea::placeholder {
     min-height: 44px;
   }
 
-  .registration-dialog.shipment-allocation-dialog,
-  .registration-dialog.shipment-management-dialog {
+  .registration-dialog {
     border-radius: 8px;
     max-height: calc(100dvh - 12px);
     width: calc(100vw - 12px);
