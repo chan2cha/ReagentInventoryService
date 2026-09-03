@@ -22,7 +22,11 @@ export function ShipmentManagementDialog({ shipment }: { shipment: ShipmentHisto
         <input name="shipmentId" type="hidden" value={shipment.id} />
         <div className="management-readonly-field">
           <strong>출고 품목</strong>
-          <ItemQuantitySummary items={shipment.itemDetails} />
+          <ItemQuantitySummary
+            dialogSubtitle={shipment.orderNo}
+            items={shipment.itemDetails}
+            summarizeAt={8}
+          />
           <small>재고 이력과 연결된 품목·수량은 수정할 수 없습니다.</small>
         </div>
         <OrderImageInput

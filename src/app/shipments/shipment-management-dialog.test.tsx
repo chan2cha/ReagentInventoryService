@@ -17,7 +17,10 @@ describe("ShipmentManagementDialog", () => {
       clientName: "테스트 병원",
       shippedAt: "2026-08-03",
       itemSummary: "R-001 2",
-      itemDetails: [{ code: "R-001 · LOT-1 · 완제품", quantity: 2 }],
+      itemDetails: Array.from({ length: 8 }, (_, index) => ({
+        code: `R-${String(index + 1).padStart(3, "0")} · LOT-${index + 1} · 완제품`,
+        quantity: 2
+      })),
       memo: "긴급 출고",
       editableMemo: "긴급 출고",
       orderImage: { fileName: "주문서.png", byteSize: 2048 },
@@ -35,6 +38,8 @@ describe("ShipmentManagementDialog", () => {
     expect(markup).toContain("주문 첨부 이미지");
     expect(markup).toContain("주문서.png");
     expect(markup).toContain('href="/api/orders/order-1/image"');
+    expect(markup).toContain("품목 8종");
+    expect(markup).toContain("더보기");
   });
 
   it("keeps editing available while explaining a blocked delete", () => {

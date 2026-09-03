@@ -1009,9 +1009,36 @@ a {
 .client-edit-dialog, .client-create-dialog { max-width:520px; }
 
 .registration-dialog.order-management-dialog { max-width: 820px; }
-.registration-dialog.shipment-management-dialog { max-width: 620px; }
-.management-dialog-body { max-height: calc(100vh - 126px); overflow-y: auto; }
-.management-dialog-body .entry-form { max-height: none; overflow: visible; }
+.registration-dialog.shipment-management-dialog {
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
+  max-width: 620px;
+  overflow: hidden;
+}
+.registration-dialog.shipment-management-dialog[open] {
+  display: grid;
+}
+.management-dialog-body {
+  max-height: none;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.registration-dialog.shipment-management-dialog .management-dialog-body .entry-form {
+  max-height: none;
+  overflow: visible;
+}
+.shipment-management-dialog .form-actions {
+  background: rgba(255, 255, 255, 0.96);
+  border-top: 1px solid var(--line);
+  bottom: -22px;
+  margin: 0 -22px -22px;
+  padding: 14px 22px;
+  position: sticky;
+  z-index: 2;
+}
 .management-dialog-note { color: var(--muted); font-size: 12px; margin: 0; }
 .management-delete-form {
   align-items: end;
@@ -1287,10 +1314,17 @@ a {
 }
 
 .registration-dialog.shipment-allocation-dialog {
+  grid-template-rows: auto minmax(0, 1fr);
   height: min(880px, calc(100vh - 24px));
+  height: min(880px, calc(100dvh - 24px));
   max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
   max-width: none;
+  overflow: hidden;
   width: min(1320px, calc(100vw - 48px));
+}
+.registration-dialog.shipment-allocation-dialog[open] {
+  display: grid;
 }
 
 .shipment-allocation-dialog > header > div > span {
@@ -1301,9 +1335,27 @@ a {
 }
 
 .shipment-allocation-dialog .shipment-allocation-form {
-  max-height: calc(100vh - 154px);
-  overflow-y: auto;
+  display: grid;
+  gap: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-height: none;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.shipment-allocation-workspace {
+  display: grid;
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 20px 24px;
+  scrollbar-gutter: stable;
+}
+
+.shipment-allocation-workspace .table-wrap {
+  overflow: visible;
 }
 
 .allocation-table {
@@ -1440,15 +1492,14 @@ a {
 }
 
 .allocation-actions {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.82), #ffffff 30%);
+  background: #ffffff;
   border-top: 1px solid #dce6f1;
   display: flex;
   gap: 9px;
   justify-content: flex-end;
-  margin: 0 -24px -20px;
-  padding: 14px 24px 4px;
-  position: sticky;
-  bottom: -20px;
+  margin: 0;
+  padding: 14px 24px;
+  z-index: 2;
 }
 
 .shipment-cancellation-blocked {
@@ -3124,5 +3175,33 @@ textarea::placeholder {
   .primary-button,
   .secondary-button {
     min-height: 44px;
+  }
+
+  .registration-dialog.shipment-allocation-dialog,
+  .registration-dialog.shipment-management-dialog {
+    border-radius: 8px;
+    max-height: calc(100dvh - 12px);
+    width: calc(100vw - 12px);
+  }
+
+  .registration-dialog.shipment-allocation-dialog {
+    height: calc(100dvh - 12px);
+  }
+
+  .shipment-allocation-workspace {
+    padding: 14px;
+  }
+
+  .allocation-actions {
+    padding: 12px 14px;
+  }
+
+  .management-delete-form {
+    align-items: stretch;
+    grid-template-columns: 1fr;
+  }
+
+  .management-delete-form .primary-button {
+    width: 100%;
   }
 }

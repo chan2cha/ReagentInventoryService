@@ -232,31 +232,33 @@ export function ShipmentAllocationDialog({ order }: { order: ShipmentOrderRow })
   >
       <form action={confirmShipment} className="shipment-allocation-form" onSubmit={handleSubmit}>
         <input name="orderId" type="hidden" value={order.id} />
-        <p className="allocation-intro">활성 창고의 재고를 유통기한이 빠른 순서로 기본 배정합니다. 다른 제조번호나 창고를 사용하려면 ‘이 제조번호 선택’을 누르거나 출고 수량을 직접 조정하세요. 출고하지 못한 부족분은 별도 재주문으로 자동 생성됩니다.</p>
-        {items.map((item) => (
-          <AllocationItemEditor
-            item={item}
-            key={item.id}
-            onAllocatedQuantityChange={(quantity) => {
-              setAllocatedByItem((current) => ({ ...current, [item.id]: quantity }));
-            }}
-          />
-        ))}
-        <label className="shipment-memo-field">
-          <span>
-            출고 메모
-            <small>
-              {isPartialShipment ? "부분 출고 시 필수 · 최대 500자" : "선택 입력 · 최대 500자"}
-            </small>
-          </span>
-          <textarea
-            maxLength={500}
-            name="shipmentMemo"
-            placeholder="LOT 변경 사유나 출고 시 참고사항을 입력하세요."
-            aria-required={isPartialShipment}
-            rows={3}
-          />
-        </label>
+        <div className="shipment-allocation-workspace">
+          <p className="allocation-intro">활성 창고의 재고를 유통기한이 빠른 순서로 기본 배정합니다. 다른 제조번호나 창고를 사용하려면 ‘이 제조번호 선택’을 누르거나 출고 수량을 직접 조정하세요. 출고하지 못한 부족분은 별도 재주문으로 자동 생성됩니다.</p>
+          {items.map((item) => (
+            <AllocationItemEditor
+              item={item}
+              key={item.id}
+              onAllocatedQuantityChange={(quantity) => {
+                setAllocatedByItem((current) => ({ ...current, [item.id]: quantity }));
+              }}
+            />
+          ))}
+          <label className="shipment-memo-field">
+            <span>
+              출고 메모
+              <small>
+                {isPartialShipment ? "부분 출고 시 필수 · 최대 500자" : "선택 입력 · 최대 500자"}
+              </small>
+            </span>
+            <textarea
+              maxLength={500}
+              name="shipmentMemo"
+              placeholder="LOT 변경 사유나 출고 시 참고사항을 입력하세요."
+              aria-required={isPartialShipment}
+              rows={3}
+            />
+          </label>
+        </div>
         <div className="allocation-actions"><button className="secondary-button" data-dialog-close type="button">취소</button><SubmitButton className="primary-button">출고 확정</SubmitButton></div>
       </form>
   </DialogFrame>;
