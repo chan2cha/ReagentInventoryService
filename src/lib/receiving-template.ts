@@ -111,7 +111,7 @@ export async function buildReceivingTemplate(
     ["이름 검색", "최신 Excel은 셀에 이름 일부를 입력하면 목록이 자동으로 좁혀짐"],
     ["구버전 검색", "이름찾기 시트의 열 제목 화살표를 누르고 검색한 뒤 이름을 복사"],
     ["입고일", "YYYYMMDD 8자리 입력 시 YYYY-MM-DD로 자동 표시"],
-    ["유통기한", "YYYYMMDD 8자리 입력 시 YYYY-MM-DD로 자동 표시, 입고일 이후 날짜"],
+    ["유통기한", "YYYYMMDD 8자리 입력 시 YYYY-MM-DD로 자동 표시"],
     ["처리 방식", "한 행이라도 오류가 있으면 전체가 저장되지 않으며 최대 200건까지 등록"]
   ]);
   guide.getRow(1).font = { bold: true };

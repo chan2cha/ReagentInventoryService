@@ -35,7 +35,6 @@ function assertReceivingDates(receivedDate: Date, expirationDate: Date) {
   if (
     Number.isNaN(receivedDate.getTime())
     || Number.isNaN(expirationDate.getTime())
-    || expirationDate <= receivedDate
   ) {
     throw new Error("RECEIVING_DATES_INVALID");
   }

@@ -113,9 +113,6 @@ export async function parseReceivingWorkbook(data: ArrayBuffer): Promise<Receivi
 
     const receivedDate = dateValue(row.getCell(5).value, rowNumber, "입고일");
     const expirationDate = dateValue(row.getCell(6).value, rowNumber, "유통기한");
-    if (expirationDate <= receivedDate) {
-      throw new ReceivingImportError(`${rowNumber}행 유통기한: 입고일보다 이후여야 합니다.`);
-    }
 
     const memo = cellText(row.getCell(7).value);
     if (memo.length > 1_000) {

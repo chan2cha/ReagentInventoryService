@@ -40,13 +40,23 @@ describe("parseReceivingWorkbook", () => {
       .rejects.toThrow("1행 1열의 제목은 '시약명'이어야 합니다.");
   });
 
-  it("rejects invalid dates and partial data instead of silently skipping it", async () => {
+  it("allows an expiration date on or before the receiving date", async () => {
     const data = await workbookData([
-      ["계란", "LOT-A", 12, "완제품", "2026-08-05", "2026-08-05", ""]
+      ["계란", "LOT-A", 12, "완제품", "2026-08-05", "2025-08-05", ""]
+    ]);
+
+    const [row] = await parseReceivingWorkbook(data);
+    expect(row.receivedDate.toISOString()).toBe("2026-08-05T00:00:00.000Z");
+    expect(row.expirationDate.toISOString()).toBe("2025-08-05T00:00:00.000Z");
+  });
+
+  it("rejects an invalid calendar date", async () => {
+    const data = await workbookData([
+      ["계란", "LOT-A", 12, "완제품", "2026-08-05", "2026-02-30", ""]
     ]);
 
     await expect(parseReceivingWorkbook(data)).rejects.toBeInstanceOf(ReceivingImportError);
-    await expect(parseReceivingWorkbook(data)).rejects.toThrow("유통기한: 입고일보다 이후여야 합니다.");
+    await expect(parseReceivingWorkbook(data)).rejects.toThrow("유통기한: 존재하지 않는 날짜입니다.");
   });
 
   it("normalizes compact expiration dates", async () => {

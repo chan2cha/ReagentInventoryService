@@ -84,6 +84,38 @@ describe("receiving service", () => {
     });
   });
 
+  it("registers a receipt whose expiration date is before its receiving date", async () => {
+    const expiredInput = {
+      ...registerInput,
+      lotNo: "test",
+      expirationDate: new Date("2025-08-15T00:00:00.000Z")
+    };
+    const tx = {
+      reagentLot: {
+        upsert: vi.fn().mockResolvedValue({
+          ...existingLot(),
+          lotNo: expiredInput.lotNo,
+          expirationDate: expiredInput.expirationDate,
+          receivedDate: expiredInput.receivedDate
+        }),
+        update: vi.fn()
+      },
+      receiving: { create: vi.fn().mockResolvedValue({ id: "receiving-expired" }) },
+      warehouseStock: { upsert: vi.fn().mockResolvedValue({}) },
+      stockMovement: { create: vi.fn().mockResolvedValue({}) }
+    };
+
+    await expect(registerReceiving(tx as never, expiredInput))
+      .resolves.toEqual({ id: "receiving-expired" });
+    expect(tx.reagentLot.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { allergenId_lotNo_expirationDate: {
+        allergenId: expiredInput.allergenId,
+        lotNo: "test",
+        expirationDate: expiredInput.expirationDate
+      } }
+    }));
+  });
+
   it("records a quantity correction as an immutable adjustment", async () => {
     const lot = {
       ...existingLot(),
