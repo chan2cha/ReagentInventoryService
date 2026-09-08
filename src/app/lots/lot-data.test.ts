@@ -43,9 +43,11 @@ describe("getLotRows status filtering", () => {
     const result = await getLotRows(
       1,
       "",
+      "ALL",
       "EXPIRING",
       "RETURNED",
       "EXPIRATION_ASC",
+      {},
       new Date("2026-07-13T03:00:00.000Z")
     );
 
@@ -74,7 +76,7 @@ describe("getLotRows status filtering", () => {
       ] }
     });
 
-    await getLotRows(1, "", "ALL");
+    await getLotRows(1, "", "ALL", "ALL");
     expect(mocks.count).toHaveBeenLastCalledWith({
       where: { reagentLot: { is: { isActive: true } } }
     });
@@ -84,7 +86,7 @@ describe("getLotRows status filtering", () => {
     mocks.count.mockResolvedValue(0);
     mocks.findMany.mockResolvedValue([]);
 
-    await getLotRows(1, "", undefined, undefined, "RECEIVED_DESC");
+    await getLotRows(1, "", "ALL", undefined, undefined, "RECEIVED_DESC");
     expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
       orderBy: [
         { reagentLot: { receivedDate: "desc" } },
@@ -95,7 +97,7 @@ describe("getLotRows status filtering", () => {
       ]
     }));
 
-    await getLotRows(1, "", undefined, undefined, "QUANTITY_ASC");
+    await getLotRows(1, "", "ALL", undefined, undefined, "QUANTITY_ASC");
     expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
       orderBy: [
         { quantity: "asc" },

@@ -43,7 +43,7 @@ export async function updateReceiving(formData: FormData) {
   const receivedDate = formDate(receivedDateRaw);
   const expirationDate = formDate(expirationDateRaw);
   if (Number.isNaN(receivedDate.getTime()) || Number.isNaN(expirationDate.getTime())) await fail("날짜 형식이 올바르지 않습니다.");
-  if (expirationDate <= receivedDate) await fail("유통기한은 입고일보다 이후여야 합니다.");
+
 
   const allergen = await prisma.allergen.findFirst({ where: { id: allergenId, isActive: true }, select: { id: true } });
   if (!allergen) await fail("사용 중인 시약을 다시 선택하세요.");

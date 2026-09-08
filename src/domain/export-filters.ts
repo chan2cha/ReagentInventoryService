@@ -10,20 +10,32 @@ import {
   type LotStatusKind
 } from "./lot-status";
 import type { WarehouseKind } from "./warehouse";
-import { addDateOnlyDays, dateOnlyUtc, koreaDateKey } from "../lib/date";
+import { isOrderStatusKind, type OrderStatusKind } from "./order-status";
+import { addDateOnlyDays, dateOnlyUtc, inclusiveDateRange, koreaDateKey } from "../lib/date";
+import {
+  buildTableSearchWhere,
+  tableSearchColumnOptions,
+  type TableSearchColumnDefinition
+} from "../lib/table-search-filter";
 
 const KOREA_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DATE_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export type LotQueryFilters = {
+  expirationFrom?: string;
+  expirationTo?: string;
   q?: string;
+  receivedFrom?: string;
+  receivedTo?: string;
+  searchBy?: string;
   status?: string;
   warehouse?: string;
 };
 
 export type MovementQueryFilters = {
   q?: string;
+  searchBy?: string;
   from?: string;
   to?: string;
   type?: string;
@@ -32,13 +44,44 @@ export type MovementQueryFilters = {
 
 export type OrderQueryFilters = {
   q?: string;
+  searchBy?: string;
   from?: string;
   to?: string;
+  status?: string;
 };
 
 function normalizedQuery(q?: string) {
   return q?.trim() ?? "";
 }
+
+const lotSearchColumns = [
+  { label: "시약명", value: "allergenName", where: (q: string) => ({ reagentLot: { is: { allergen: { is: { name: { contains: q, mode: "insensitive" as const } } } } } }) },
+  { label: "시약 코드", value: "allergenCode", where: (q: string) => ({ reagentLot: { is: { allergen: { is: { code: { contains: q, mode: "insensitive" as const } } } } } }) },
+  { label: "제조번호", value: "lotNo", where: (q: string) => ({ reagentLot: { is: { lotNo: { contains: q, mode: "insensitive" as const } } } }) }
+] satisfies readonly TableSearchColumnDefinition<Prisma.WarehouseStockWhereInput>[];
+
+export const lotSearchColumnOptions = tableSearchColumnOptions(lotSearchColumns);
+
+const movementSearchColumns = [
+  { label: "시약명", value: "allergenName", where: (q: string) => ({ reagentLot: { is: { allergen: { is: { name: { contains: q, mode: "insensitive" as const } } } } } }) },
+  { label: "시약 코드", value: "allergenCode", where: (q: string) => ({ reagentLot: { is: { allergen: { is: { code: { contains: q, mode: "insensitive" as const } } } } } }) },
+  { label: "제조번호", value: "lotNo", where: (q: string) => ({ reagentLot: { is: { lotNo: { contains: q, mode: "insensitive" as const } } } }) },
+  { label: "메모", value: "reason", where: (q: string) => ({ reason: { contains: q, mode: "insensitive" as const } }) }
+] satisfies readonly TableSearchColumnDefinition<Prisma.StockMovementWhereInput>[];
+
+export const movementSearchColumnOptions = tableSearchColumnOptions(movementSearchColumns);
+
+const orderSearchColumns = [
+  { label: "주문번호", value: "orderNo", where: (q: string) => ({ orderNo: { contains: q, mode: "insensitive" as const } }) },
+  { label: "거래처", value: "clientName", where: (q: string) => ({ client: { is: { name: { contains: q, mode: "insensitive" as const } } } }) },
+  { label: "거래처 담당자", value: "clientManager", where: (q: string) => ({ client: { is: { managerName: { contains: q, mode: "insensitive" as const } } } }) },
+  { label: "처리자", value: "processor", where: (q: string) => ({ creator: { is: { name: { contains: q, mode: "insensitive" as const } } } }) },
+  { label: "시약명", value: "allergenName", where: (q: string) => ({ items: { some: { allergen: { is: { name: { contains: q, mode: "insensitive" as const } } } } } }) },
+  { label: "시약 코드", value: "allergenCode", where: (q: string) => ({ items: { some: { allergen: { is: { code: { contains: q, mode: "insensitive" as const } } } } } }) },
+  { label: "메모", value: "memo", where: (q: string) => ({ memo: { contains: q, mode: "insensitive" as const } }) }
+] satisfies readonly TableSearchColumnDefinition<Prisma.OrderWhereInput>[];
+
+export const orderSearchColumnOptions = tableSearchColumnOptions(orderSearchColumns);
 
 function parseKoreaDateStart(value: string, field: "from" | "to") {
   const normalized = value.trim();
@@ -75,6 +118,20 @@ function normalizedMovementType(value?: string): StockMovementKind | undefined {
 
   if (!isStockMovementKind(normalized)) {
     throw new Error("EXPORT_FILTER_TYPE_INVALID");
+  }
+
+  return normalized;
+}
+
+export function normalizedOrderStatus(value?: string): OrderStatusKind | undefined {
+  const normalized = value?.trim() ?? "";
+
+  if (!normalized || normalized === "ALL") {
+    return undefined;
+  }
+
+  if (!isOrderStatusKind(normalized)) {
+    throw new Error("EXPORT_FILTER_ORDER_STATUS_INVALID");
   }
 
   return normalized;
@@ -162,6 +219,8 @@ export function buildWarehouseStockWhere(
   const q = normalizedQuery(filters.q);
   const status = normalizedLotStatus(filters.status);
   const warehouse = normalizedWarehouse(filters.warehouse);
+  const receivedDate = inclusiveDateRange({ from: filters.receivedFrom, to: filters.receivedTo });
+  const expirationDate = inclusiveDateRange({ from: filters.expirationFrom, to: filters.expirationTo });
   const conditions: Prisma.WarehouseStockWhereInput[] = [
     { reagentLot: { is: { isActive: true } } }
   ];
@@ -171,13 +230,7 @@ export function buildWarehouseStockWhere(
   }
 
   if (q) {
-    conditions.push({
-      reagentLot: { is: { OR: [
-        { lotNo: { contains: q, mode: "insensitive" } },
-        { allergen: { is: { name: { contains: q, mode: "insensitive" } } } },
-        { allergen: { is: { code: { contains: q, mode: "insensitive" } } } }
-      ] } }
-    });
+    conditions.push(buildTableSearchWhere<Prisma.WarehouseStockWhereInput>(q, filters.searchBy, lotSearchColumns));
   }
 
   if (status && status !== "ALL") {
@@ -186,6 +239,14 @@ export function buildWarehouseStockWhere(
 
   if (warehouse) {
     conditions.push({ warehouse });
+  }
+
+  if (receivedDate) {
+    conditions.push({ reagentLot: { is: { receivedDate } } });
+  }
+
+  if (expirationDate) {
+    conditions.push({ reagentLot: { is: { expirationDate } } });
   }
 
   if (conditions.length === 0) return {};
@@ -205,32 +266,7 @@ export function buildMovementWhere(
   const createdAt = koreaCreatedAtRange(filters);
 
   return {
-    ...(q
-      ? {
-          OR: [
-            { reason: { contains: q, mode: "insensitive" as const } },
-            { reagentLot: { is: { lotNo: { contains: q, mode: "insensitive" as const } } } },
-            {
-              reagentLot: {
-                is: {
-                  allergen: {
-                    is: { name: { contains: q, mode: "insensitive" as const } }
-                  }
-                }
-              }
-            },
-            {
-              reagentLot: {
-                is: {
-                  allergen: {
-                    is: { code: { contains: q, mode: "insensitive" as const } }
-                  }
-                }
-              }
-            }
-          ]
-        }
-      : {}),
+    ...buildTableSearchWhere<Prisma.StockMovementWhereInput>(q, filters.searchBy, movementSearchColumns),
     ...(type ? { type } : {}),
     ...(warehouse
       ? {
@@ -251,20 +287,11 @@ export function buildOrderWhere(
 ): Prisma.OrderWhereInput {
   const q = normalizedQuery(filters.q);
   const createdAt = koreaCreatedAtRange(filters);
+  const status = normalizedOrderStatus(filters.status);
 
   return {
-    ...(q
-      ? {
-          OR: [
-            { orderNo: { contains: q, mode: "insensitive" as const } },
-            { memo: { contains: q, mode: "insensitive" as const } },
-            { client: { is: { name: { contains: q, mode: "insensitive" as const } } } },
-            { client: { is: { managerName: { contains: q, mode: "insensitive" as const } } } },
-            { items: { some: { allergen: { is: { name: { contains: q, mode: "insensitive" as const } } } } } },
-            { items: { some: { allergen: { is: { code: { contains: q, mode: "insensitive" as const } } } } } }
-          ]
-        }
-      : {}),
-    ...(createdAt ? { createdAt } : {})
+    ...buildTableSearchWhere<Prisma.OrderWhereInput>(q, filters.searchBy, orderSearchColumns),
+    ...(createdAt ? { createdAt } : {}),
+    ...(status ? { status } : {})
   };
 }

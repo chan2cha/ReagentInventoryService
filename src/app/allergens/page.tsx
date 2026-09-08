@@ -2,18 +2,19 @@ import { requireUser } from "@/lib/auth";
 import { AppShell, Panel, StatusBadge, Table } from "../reagent-ui";
 import { SubmitButton } from "../submit-button";
 import { toggleAllergenActive } from "./actions";
-import { allergenSourceLabel, getAllergenRows } from "./allergen-data";
+import { allergenSearchColumnOptions, allergenSourceLabel, getAllergenRows } from "./allergen-data";
 import { parsePage } from "@/lib/pagination"; import { Pagination } from "../pagination";
 import { TableSearch } from "../table-search";
 import { FlashMessage } from "../flash-message";
 import { getFlashMessage } from "@/lib/flash-message";
 import { CreateAllergenDialog } from "./create-allergen-dialog";
 import { EditAllergenDialog } from "./edit-allergen-dialog";
+import { normalizeTableSearchColumn } from "@/lib/table-search-filter";
 
 export const dynamic = "force-dynamic";
 
-export default async function AllergensPage({ searchParams }: { searchParams?: Promise<{ page?: string; q?: string }> }) {
-  const params=await searchParams; const [user,data,flash]=await Promise.all([requireUser(),getAllergenRows(parsePage(params?.page), params?.q?.trim()),getFlashMessage()]); const allergenRows=data.rows;
+export default async function AllergensPage({ searchParams }: { searchParams?: Promise<{ page?: string; q?: string; searchBy?: string }> }) {
+  const params=await searchParams; const searchBy=normalizeTableSearchColumn(params?.searchBy, allergenSearchColumnOptions); const [user,data,flash]=await Promise.all([requireUser(),getAllergenRows(parsePage(params?.page), params?.q?.trim(), searchBy),getFlashMessage()]); const allergenRows=data.rows;
   const canManage = user.role === "ADMIN";
 
   return (
@@ -21,7 +22,7 @@ export default async function AllergensPage({ searchParams }: { searchParams?: P
       <FlashMessage value={flash} />
 
       <div className="table-filter-toolbar extended-filter-toolbar allergen-toolbar">
-        <TableSearch pathname="/allergens" placeholder="시약 코드, 시약명, 분류 검색" value={params?.q} />
+        <TableSearch columns={allergenSearchColumnOptions} columnValue={searchBy} pathname="/allergens" placeholder="검색어 입력" value={params?.q} />
         {canManage ? <CreateAllergenDialog /> : null}
       </div>
       <div className="allergen-page-body">
@@ -54,7 +55,7 @@ export default async function AllergensPage({ searchParams }: { searchParams?: P
             </tbody>
           </Table>
         </Panel>
-        <Pagination page={data.page} pathname="/allergens" preserve={{ q: params?.q }} total={data.total} totalPages={data.totalPages} />
+        <Pagination page={data.page} pathname="/allergens" preserve={{ q: params?.q, searchBy }} total={data.total} totalPages={data.totalPages} />
       </div>
     </AppShell>
   );

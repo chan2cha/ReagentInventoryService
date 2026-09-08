@@ -1,5 +1,5 @@
 import { AppShell, Panel, StatusBadge, Table } from "../reagent-ui";
-import { formatDate, getShipmentPageData, shipmentSourceLabel } from "./shipment-data";
+import { formatDate, getShipmentPageData, shipmentHistorySearchColumnOptions, shipmentOrderSearchColumnOptions, shipmentSourceLabel } from "./shipment-data";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/access";
 import { parsePage } from "@/lib/pagination"; import { Pagination } from "../pagination";
@@ -12,26 +12,49 @@ import { ItemQuantitySummary } from "../item-quantity-summary";
 import { ProgressLink } from "../progress-link";
 import type { ShipmentOrderOrigin } from "./shipment-data";
 import { ShipmentManagementDialog } from "./shipment-management-dialog";
+import { normalizeTableSearchColumn } from "@/lib/table-search-filter";
+import { inclusiveDateRangeError } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
 
 export default async function ShipmentsPage({
   searchParams
 }: {
-  searchParams?: Promise<{ ordersPage?: string; historyPage?: string; ordersQ?: string; historyQ?: string; ordersOrigin?: string }>;
+  searchParams?: Promise<{ ordersPage?: string; historyPage?: string; ordersQ?: string; ordersSearchBy?: string; orderFrom?: string; orderTo?: string; historyQ?: string; historySearchBy?: string; historyFrom?: string; historyTo?: string; ordersOrigin?: string }>;
 }) {
   const params=await searchParams;
+  const ordersSearchBy = normalizeTableSearchColumn(params?.ordersSearchBy, shipmentOrderSearchColumnOptions);
+  const historySearchBy = normalizeTableSearchColumn(params?.historySearchBy, shipmentHistorySearchColumnOptions);
+  const orderDateError = inclusiveDateRangeError(params?.orderFrom, params?.orderTo);
+  const historyDateError = inclusiveDateRangeError(params?.historyFrom, params?.historyTo);
+  const dateError = orderDateError ? `주문일: ${orderDateError}` : historyDateError ? `출고일: ${historyDateError}` : "";
+  const dates = {
+    ...(!orderDateError ? {
+      orderFrom: params?.orderFrom?.trim(),
+      orderTo: params?.orderTo?.trim()
+    } : {}),
+    ...(!historyDateError ? {
+      historyFrom: params?.historyFrom?.trim(),
+      historyTo: params?.historyTo?.trim()
+    } : {})
+  };
   const ordersOrigin: ShipmentOrderOrigin = params?.ordersOrigin === "SHORTAGE_REORDER" ? "SHORTAGE_REORDER" : "MANUAL";
   const orderTabHref = (origin: ShipmentOrderOrigin) => {
     const query = new URLSearchParams({ ordersOrigin: origin });
 
     if (params?.ordersQ) query.set("ordersQ", params.ordersQ);
+    if (params?.ordersSearchBy) query.set("ordersSearchBy", ordersSearchBy);
+    if (dates.orderFrom) query.set("orderFrom", dates.orderFrom);
+    if (dates.orderTo) query.set("orderTo", dates.orderTo);
     if (params?.historyPage) query.set("historyPage", params.historyPage);
     if (params?.historyQ) query.set("historyQ", params.historyQ);
+    if (params?.historySearchBy) query.set("historySearchBy", historySearchBy);
+    if (dates.historyFrom) query.set("historyFrom", dates.historyFrom);
+    if (dates.historyTo) query.set("historyTo", dates.historyTo);
 
     return `/shipments?${query}` as never;
   };
-  const [user, data, flash] = await Promise.all([requireUser(), getShipmentPageData(parsePage(params?.ordersPage),parsePage(params?.historyPage),params?.ordersQ?.trim(),params?.historyQ?.trim(),ordersOrigin), getFlashMessage()]);
+  const [user, data, flash] = await Promise.all([requireUser(), getShipmentPageData(parsePage(params?.ordersPage),parsePage(params?.historyPage),params?.ordersQ?.trim(),ordersSearchBy,params?.historyQ?.trim(),historySearchBy,ordersOrigin,dates), getFlashMessage()]);
   const { orders, shipmentHistory } = data;
   const canWrite = can(user.role, "SHIPMENT_WRITE");
 
@@ -42,6 +65,7 @@ export default async function ShipmentsPage({
       description="출고 대기 주문을 확인하고 유통기한이 빠른 재고부터 배정합니다."
     >
       <FlashMessage value={flash} />
+      {dateError ? <div className="page-alert" role="alert">{dateError}</div> : null}
 
       <Panel title="출고·복구 안내" note="처리 전 확인 사항">
         <OperationGuide items={[
@@ -57,13 +81,17 @@ export default async function ShipmentsPage({
             <ProgressLink aria-current={ordersOrigin === "MANUAL" ? "page" : undefined} href={orderTabHref("MANUAL")}>신규주문</ProgressLink>
             <ProgressLink aria-current={ordersOrigin === "SHORTAGE_REORDER" ? "page" : undefined} href={orderTabHref("SHORTAGE_REORDER")}>출고예정</ProgressLink>
           </nav>
-          <TableSearch pathname="/shipments" paramName="ordersQ" placeholder="주문번호, 거래처, 시약 검색" preserve={{ ordersOrigin, historyPage: params?.historyPage, historyQ: params?.historyQ }} value={params?.ordersQ} />
+          <TableSearch columnName="ordersSearchBy" columns={shipmentOrderSearchColumnOptions} columnValue={ordersSearchBy} filters={[
+            { kind: "date", group: "주문일", label: "시작일", max: params?.orderTo, name: "orderFrom", value: params?.orderFrom },
+            { kind: "date", group: "주문일", label: "종료일", min: params?.orderFrom, name: "orderTo", value: params?.orderTo }
+          ]} pathname="/shipments" paramName="ordersQ" placeholder="검색어 입력" preserve={{ ordersOrigin, historyPage: params?.historyPage, historyQ: params?.historyQ, historySearchBy, historyFrom: dates.historyFrom, historyTo: dates.historyTo }} value={params?.ordersQ} />
           <Table>
             <thead>
               <tr>
                 <th>주문번호</th>
                 <th>거래처</th>
                 <th>주문일</th>
+                <th>처리자</th>
                 <th>품목</th>
                 <th>등록 구분</th>
                 <th>상태</th>
@@ -81,6 +109,7 @@ export default async function ShipmentsPage({
                     </span>
                   </td>
                   <td>{formatDate(order.orderDate)}</td>
+                  <td>{order.processorName}</td>
                   <td><ItemQuantitySummary items={order.itemDetails} /></td>
                   <td><StatusBadge status={order.origin} /></td>
                   <td><StatusBadge status={order.status} /></td>
@@ -89,24 +118,28 @@ export default async function ShipmentsPage({
               ))}
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={canWrite ? 7 : 6}>출고 대기 주문이 없습니다.</td>
+                  <td colSpan={canWrite ? 8 : 7}>출고 대기 주문이 없습니다.</td>
                 </tr>
               ) : null}
             </tbody>
           </Table>
-          <Pagination page={data.orderMeta.page} paramName="ordersPage" pathname="/shipments" preserve={{ordersOrigin,ordersQ:params?.ordersQ,historyPage:params?.historyPage,historyQ:params?.historyQ}} total={data.orderMeta.total} totalPages={data.orderMeta.totalPages} />
+          <Pagination page={data.orderMeta.page} paramName="ordersPage" pathname="/shipments" preserve={{ordersOrigin,ordersQ:params?.ordersQ,ordersSearchBy,orderFrom:dates.orderFrom,orderTo:dates.orderTo,historyPage:params?.historyPage,historyQ:params?.historyQ,historySearchBy,historyFrom:dates.historyFrom,historyTo:dates.historyTo}} total={data.orderMeta.total} totalPages={data.orderMeta.totalPages} />
         </Panel>
       </div>
 
       <div className="dashboard-grid shipment-page-grid lower">
         <Panel title="최근 출고 내역" note={shipmentSourceLabel(shipmentHistory)}>
-          <TableSearch pathname="/shipments" paramName="historyQ" placeholder="주문번호, 거래처, 시약 검색" preserve={{ ordersOrigin, ordersPage: params?.ordersPage, ordersQ: params?.ordersQ }} value={params?.historyQ} />
+          <TableSearch columnName="historySearchBy" columns={shipmentHistorySearchColumnOptions} columnValue={historySearchBy} filters={[
+            { kind: "date", group: "출고일", label: "시작일", max: params?.historyTo, name: "historyFrom", value: params?.historyFrom },
+            { kind: "date", group: "출고일", label: "종료일", min: params?.historyFrom, name: "historyTo", value: params?.historyTo }
+          ]} pathname="/shipments" paramName="historyQ" placeholder="검색어 입력" preserve={{ ordersOrigin, ordersPage: params?.ordersPage, ordersQ: params?.ordersQ, ordersSearchBy, orderFrom: dates.orderFrom, orderTo: dates.orderTo }} value={params?.historyQ} />
           <Table>
             <thead>
               <tr>
                 <th>주문번호</th>
                 <th>거래처</th>
                 <th>출고일</th>
+                <th>처리자</th>
                 <th>품목</th>
                 <th>출고 메모</th>
                 <th>상태</th>
@@ -119,6 +152,7 @@ export default async function ShipmentsPage({
                   <td>{shipment.orderNo}</td>
                   <td>{shipment.clientName}</td>
                   <td>{formatDate(shipment.shippedAt)}</td>
+                  <td>{shipment.processorName}</td>
                   <td>
                     <ItemQuantitySummary
                       dialogSubtitle={shipment.orderNo}
@@ -135,12 +169,12 @@ export default async function ShipmentsPage({
               ))}
               {shipmentHistory.length === 0 ? (
                 <tr>
-                  <td colSpan={canWrite ? 7 : 6}>최근 출고 내역이 없습니다.</td>
+                  <td colSpan={canWrite ? 8 : 7}>최근 출고 내역이 없습니다.</td>
                 </tr>
               ) : null}
             </tbody>
           </Table>
-          <Pagination page={data.historyMeta.page} paramName="historyPage" pathname="/shipments" preserve={{ordersOrigin,ordersPage:params?.ordersPage,ordersQ:params?.ordersQ,historyQ:params?.historyQ}} total={data.historyMeta.total} totalPages={data.historyMeta.totalPages} />
+          <Pagination page={data.historyMeta.page} paramName="historyPage" pathname="/shipments" preserve={{ordersOrigin,ordersPage:params?.ordersPage,ordersQ:params?.ordersQ,ordersSearchBy,orderFrom:dates.orderFrom,orderTo:dates.orderTo,historyQ:params?.historyQ,historySearchBy,historyFrom:dates.historyFrom,historyTo:dates.historyTo}} total={data.historyMeta.total} totalPages={data.historyMeta.totalPages} />
         </Panel>
       </div>
     </AppShell>

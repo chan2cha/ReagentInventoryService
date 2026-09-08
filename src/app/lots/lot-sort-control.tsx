@@ -8,11 +8,16 @@ import type { LotSortKind } from "./lot-data";
 
 type LotSortControlProps = {
   defaultSort: LotSortKind;
+  expirationFrom?: string;
+  expirationTo?: string;
   options: readonly {
     label: string;
     value: LotSortKind;
   }[];
   q?: string;
+  receivedFrom?: string;
+  receivedTo?: string;
+  searchBy?: string;
   sort: LotSortKind;
   status?: LotStatusFilter;
   warehouse?: WarehouseKind;
@@ -20,8 +25,13 @@ type LotSortControlProps = {
 
 export function LotSortControl({
   defaultSort,
+  expirationFrom,
+  expirationTo,
   options,
   q,
+  receivedFrom,
+  receivedTo,
+  searchBy,
   sort,
   status,
   warehouse
@@ -34,6 +44,11 @@ export function LotSortControl({
 
     const params = new URLSearchParams();
     if (q) params.set("q", q);
+    if (receivedFrom) params.set("receivedFrom", receivedFrom);
+    if (receivedTo) params.set("receivedTo", receivedTo);
+    if (expirationFrom) params.set("expirationFrom", expirationFrom);
+    if (expirationTo) params.set("expirationTo", expirationTo);
+    if (searchBy) params.set("searchBy", searchBy);
     if (status) params.set("status", status);
     if (warehouse) params.set("warehouse", warehouse);
     if (nextSort !== defaultSort) params.set("sort", nextSort);

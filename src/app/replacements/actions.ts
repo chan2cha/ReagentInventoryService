@@ -5,7 +5,14 @@ import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { redirectWithFlash } from "@/lib/flash-message";
 import { prisma } from "@/lib/prisma";
-import { completeReplacement, confirmReplacement, registerDefectReplacement as registerDefectReplacementValue, REPLACEMENT_POLICY_ID } from "@/services/replacement-service";
+import {
+  completeReplacement,
+  confirmReplacement,
+  deleteDefectReplacement as deleteDefectReplacementValue,
+  registerDefectReplacement as registerDefectReplacementValue,
+  REPLACEMENT_POLICY_ID,
+  updateDefectReplacement as updateDefectReplacementValue
+} from "@/services/replacement-service";
 
 function value(data: FormData, key: string) { const entry = data.get(key); return typeof entry === "string" ? entry.trim() : ""; }
 async function fail(message: string): Promise<never> { return redirectWithFlash("/replacements", "error", message); }
@@ -52,6 +59,58 @@ export async function registerDefectReplacement(data: FormData) {
   await redirectWithFlash("/replacements", "success", "제품 하자 교환이 등록되었습니다.");
 }
 
+const defectManagementMessages: Record<string, string> = {
+  REPLACEMENT_REASON_REQUIRED: "제품 하자 사유를 입력하세요.",
+  REPLACEMENT_REASON_INVALID: "제품 하자 사유는 500자 이내로 입력하세요.",
+  REPLACEMENT_QUANTITY_INVALID: "교환 수량은 1개 이상이어야 합니다.",
+  REPLACEMENT_QUANTITY_EXCEEDS_SHIPMENT: "교환 수량이 기존 출고 수량보다 많습니다.",
+  ORIGINAL_SHIPMENT_ITEM_NOT_FOUND: "교환할 기존 출고 품목을 찾을 수 없습니다.",
+  REPLACEMENT_ALREADY_EXISTS: "선택한 출고 품목은 이미 교환 처리되었습니다.",
+  REPLACEMENT_NOT_FOUND: "제품 하자 교환 내역을 찾을 수 없습니다.",
+  REPLACEMENT_ORIGIN_NOT_EDITABLE: "제품 하자로 등록한 교환 내역만 관리할 수 있습니다.",
+  REPLACEMENT_NOT_EDITABLE: "교환 출고가 완료된 내역은 수정하거나 삭제할 수 없습니다.",
+  FORBIDDEN: "제품 하자 교환 관리 권한이 없습니다."
+};
+
+export async function updateDefectReplacement(data: FormData) {
+  try {
+    const user = await requireRole(["ADMIN"]);
+    await updateDefectReplacementValue(prisma, {
+      replacementId: value(data, "replacementId"),
+      shipmentItemId: value(data, "shipmentItemId"),
+      quantity: Number(value(data, "quantity")),
+      reason: value(data, "reason"),
+      actorId: user.id
+    });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    await fail(defectManagementMessages[code] ?? "제품 하자 교환 수정 중 오류가 발생했습니다.");
+  }
+  refresh();
+  await redirectWithFlash("/replacements", "success", "제품 하자 교환 내역이 수정되었습니다.");
+}
+
+export async function deleteDefectReplacement(data: FormData) {
+  try {
+    const user = await requireRole(["ADMIN"]);
+    await deleteDefectReplacementValue(prisma, {
+      replacementId: value(data, "replacementId"),
+      reason: value(data, "deleteReason"),
+      actorId: user.id
+    });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    const messages: Record<string, string> = {
+      ...defectManagementMessages,
+      REPLACEMENT_DELETE_REASON_REQUIRED: "삭제 사유를 입력하세요.",
+      REPLACEMENT_DELETE_REASON_INVALID: "삭제 사유는 200자 이내로 입력하세요."
+    };
+    await fail(messages[code] ?? "제품 하자 교환 삭제 중 오류가 발생했습니다.");
+  }
+  refresh();
+  await redirectWithFlash("/replacements", "success", "제품 하자 교환 내역이 삭제되었습니다.");
+}
+
 export async function excludeProactiveReplacement(data: FormData) {
   const reason = value(data, "reason");
   if (!reason) return fail("교환 제외 사유를 입력하세요.");
@@ -70,7 +129,12 @@ export async function shipProactiveReplacement(data: FormData) {
     const user = await requireRole(["ADMIN", "SHIPMENT_MANAGER"]);
     await completeReplacement(prisma, { replacementId: value(data, "replacementId"), disposition, actorId: user.id });
   } catch (error) {
-    const message = error instanceof Error && error.message === "REPLACEMENT_STOCK_INSUFFICIENT" ? "최소 잔여 유통기한을 만족하는 교환 재고가 부족합니다." : "교환품 출고 중 오류가 발생했습니다.";
+    const code = error instanceof Error ? error.message : "";
+    const messages: Record<string, string> = {
+      REPLACEMENT_STOCK_INSUFFICIENT: "최소 잔여 유통기한을 만족하는 교환 재고가 부족합니다.",
+      DEFECT_REPLACEMENT_STOCK_INSUFFICIENT: "제품 하자 교환에 사용할 수 있는 완제품 재고가 부족합니다."
+    };
+    const message = messages[code] ?? "교환품 출고 중 오류가 발생했습니다.";
     await fail(message);
   }
   refresh();

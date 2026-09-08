@@ -692,7 +692,7 @@ npm run prisma:seed 실행 안 함
 sudo docker compose up -d app
 ```
 
-전체 상태:
+전체:
 
 ```bash
 sudo docker compose ps

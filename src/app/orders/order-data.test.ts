@@ -24,6 +24,7 @@ describe("getOrderRows", () => {
       id: "order-1",
       orderNo: "ORD-20260721-001",
       client: { name: "테스트 병원", managerName: "김담당" },
+      creator: { name: "주문 담당자" },
       createdAt: new Date("2026-07-21T03:00:00.000Z"),
       items: [{
         id: "item-1",
@@ -49,7 +50,8 @@ describe("getOrderRows", () => {
       expect.objectContaining({
         id: "order-1",
         image: { fileName: "order.png", byteSize: 2048 },
-        origin: "신규주문"
+        origin: "신규주문",
+        processorName: "주문 담당자"
       })
     ]);
 
@@ -61,10 +63,11 @@ describe("getOrderRows", () => {
       }
     });
     expect(query.include.image.select).not.toHaveProperty("data");
+    expect(query.include.creator).toEqual({ select: { name: true } });
   });
 
   it("applies the same KST order-date range used by the Excel export", async () => {
-    await getOrderRows(1, "병원", "2026-07-21", "2026-07-21");
+    await getOrderRows(1, "병원", "ALL", "2026-07-21", "2026-07-21");
 
     expect(mocks.count).toHaveBeenCalledWith({
       where: expect.objectContaining({
@@ -81,6 +84,32 @@ describe("getOrderRows", () => {
         createdAt: expect.any(Object)
       })
     }));
+  });
+
+  it("searches only the selected order column", async () => {
+    await getOrderRows(1, "주문 담당자", "processor");
+
+    expect(mocks.count).toHaveBeenCalledWith({
+      where: {
+        origin: "MANUAL",
+        creator: {
+          is: {
+            name: { contains: "주문 담당자", mode: "insensitive" }
+          }
+        }
+      }
+    });
+  });
+
+  it("filters orders by the selected status", async () => {
+    await getOrderRows(1, "", "ALL", "", "", "READY_TO_SHIP");
+
+    expect(mocks.count).toHaveBeenCalledWith({
+      where: {
+        origin: "MANUAL",
+        status: "READY_TO_SHIP"
+      }
+    });
   });
 
   it("uses null image metadata for development sample rows", async () => {

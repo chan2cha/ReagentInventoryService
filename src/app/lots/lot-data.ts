@@ -12,6 +12,7 @@ import type { WarehouseKind } from "@/domain/warehouse";
 import { handleDataSourceError } from "@/lib/data-source";
 import { prisma } from "@/lib/prisma";
 import { PAGE_SIZE, pageMeta, paginateRows, type PaginatedResult } from "@/lib/pagination";
+import { matchesTableSearchColumn } from "@/lib/table-search-filter";
 import { findAllergen, formatDate, lots } from "../reagent-data";
 
 export type LotRow = {
@@ -136,12 +137,13 @@ function toLotRow(stock: DatabaseWarehouseStockRow, now: Date): LotRow {
 
 function sampleLotRows(
   q = "",
+  searchBy = "ALL",
   status?: LotStatusFilter,
   warehouse?: WarehouseKind,
   sort: LotSortKind = DEFAULT_LOT_SORT,
+  dates: { receivedFrom?: string; receivedTo?: string; expirationFrom?: string; expirationTo?: string } = {},
   now = new Date()
 ): LotRow[] {
-  const query = q.trim().toLocaleLowerCase("ko-KR");
   const statusLabel = status && status !== "ALL" ? lotStatusLabel(status) : undefined;
 
   return lots
@@ -168,12 +170,17 @@ function sampleLotRows(
     })
     .filter((lot) => {
       if (warehouse && lot.warehouse !== warehouse) return false;
+      if (dates.receivedFrom && lot.receivedDate < dates.receivedFrom) return false;
+      if (dates.receivedTo && lot.receivedDate > dates.receivedTo) return false;
+      if (dates.expirationFrom && lot.expirationDate < dates.expirationFrom) return false;
+      if (dates.expirationTo && lot.expirationDate > dates.expirationTo) return false;
       if (!status && lot.currentQuantity === 0) return false;
       if (statusLabel && lot.status !== statusLabel) return false;
-      if (!query) return true;
-
-      return [lot.allergenName, lot.allergenCode, lot.lotNo]
-        .some((value) => value.toLocaleLowerCase("ko-KR").includes(query));
+      return matchesTableSearchColumn(q, searchBy, {
+        allergenName: lot.allergenName,
+        allergenCode: lot.allergenCode,
+        lotNo: lot.lotNo
+      });
     })
     .sort((a, b) => {
       const primary = {
@@ -196,13 +203,15 @@ function sampleLotRows(
 export async function getLotRows(
   page: number,
   q = "",
+  searchBy = "ALL",
   status?: LotStatusFilter,
   warehouse?: WarehouseKind,
   sort: LotSortKind = DEFAULT_LOT_SORT,
+  dates: { receivedFrom?: string; receivedTo?: string; expirationFrom?: string; expirationTo?: string } = {},
   now = new Date()
 ): Promise<PaginatedResult<LotRow>> {
   try {
-    const where = buildWarehouseStockWhere({ q, status, warehouse }, now);
+    const where = buildWarehouseStockWhere({ q, searchBy, status, warehouse, ...dates }, now);
 
     const requestedSkip = (Math.max(1, page) - 1) * PAGE_SIZE;
     const stockQuery = {
@@ -226,7 +235,7 @@ export async function getLotRows(
     return handleDataSourceError(
       "lots",
       error,
-      () => paginateRows(sampleLotRows(q, status, warehouse, sort, now), page)
+      () => paginateRows(sampleLotRows(q, searchBy, status, warehouse, sort, dates, now), page)
     );
   }
 }

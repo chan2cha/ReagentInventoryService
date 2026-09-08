@@ -20,14 +20,52 @@ vi.mock("./table-search-submit", () => ({
 
 import { TableSearch } from "./table-search";
 
+const searchColumns = [
+  { label: "전체", value: "ALL" },
+  { label: "시약명", value: "name" },
+  { label: "시약 코드", value: "code" }
+];
+
 const statusFilter = {
   label: "상태",
   name: "status",
-  options: [{ label: "전체 상태", value: "" }, { label: "정상", value: "NORMAL" }],
+  options: [{ label: "전체", value: "" }, { label: "정상", value: "NORMAL" }],
   value: "NORMAL"
 };
 
 describe("TableSearch", () => {
+  it("renders a shared search-column selector next to the query", () => {
+    const markup = renderToStaticMarkup(
+      <TableSearch
+        columns={searchColumns}
+        columnValue="code"
+        pathname="/allergens"
+        placeholder="검색"
+      />
+    );
+
+    expect(markup).toContain('name="searchBy"');
+    expect(markup).toContain('<option value="code" selected="">시약 코드</option>');
+    expect(markup).toContain('name="q"');
+    expect(markup).toContain("table-search-compact");
+  });
+
+  it("supports separate column parameter names for two searches on one page", () => {
+    const markup = renderToStaticMarkup(
+      <TableSearch
+        columnName="historySearchBy"
+        columns={searchColumns}
+        columnValue="name"
+        paramName="historyQ"
+        pathname="/shipments"
+        placeholder="검색"
+      />
+    );
+
+    expect(markup).toContain('name="historySearchBy"');
+    expect(markup).toContain('name="historyQ"');
+  });
+
   it("keeps the legacy single-filter prop working", () => {
     const markup = renderToStaticMarkup(
       <TableSearch
@@ -72,6 +110,7 @@ describe("TableSearch", () => {
         filters={[
           {
             kind: "date",
+            group: "주문일",
             label: "시작일",
             max: "2026-07-21",
             name: "from",
@@ -79,6 +118,7 @@ describe("TableSearch", () => {
           },
           {
             kind: "date",
+            group: "주문일",
             label: "종료일",
             min: "2026-07-01",
             name: "to",
@@ -97,5 +137,50 @@ describe("TableSearch", () => {
     expect(toInput).toContain('min="2026-07-01"');
     expect(toInput).toContain('type="date"');
     expect(markup).toContain("table-search-multi-filter");
+    expect(markup).toContain("table-search-primary-controls");
+    expect(markup).toContain("table-search-final-row");
+    expect(markup).not.toContain("table-search-heading");
+    expect(markup).toContain('aria-label="상세 검색 조건"');
+    expect(markup).toContain("table-search-date-group");
+    expect(markup).toContain("<span>주문일</span>");
+    expect(markup.lastIndexOf("<button")).toBeGreaterThan(markup.indexOf('name="to"'));
+  });
+
+  it("separates multiple date ranges into named cards", () => {
+    const markup = renderToStaticMarkup(
+      <TableSearch
+        filters={[
+          { kind: "date", group: "입고일", label: "시작일", name: "receivedFrom" },
+          { kind: "date", group: "입고일", label: "종료일", name: "receivedTo" },
+          { kind: "date", group: "유통기한", label: "시작일", name: "expirationFrom" },
+          { kind: "date", group: "유통기한", label: "종료일", name: "expirationTo" }
+        ]}
+        pathname="/lots"
+        placeholder="재고 검색"
+      />
+    );
+
+    expect(markup.match(/<fieldset/g)).toHaveLength(2);
+    expect(markup).toContain("<span>입고일</span>");
+    expect(markup).toContain("<span>유통기한</span>");
+  });
+
+  it("sizes select filters from their longest option label", () => {
+    const markup = renderToStaticMarkup(
+      <TableSearch
+        filters={[{
+          label: "창고",
+          name: "warehouse",
+          options: [
+            { label: "전체 창고", value: "" },
+            { label: "임금빈 재고 (다원메디컬)", value: "LGB" }
+          ]
+        }]}
+        pathname="/lots"
+        placeholder="재고 검색"
+      />
+    );
+
+    expect(markup).toContain("--table-search-select-width:29ch");
   });
 });

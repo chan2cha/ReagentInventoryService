@@ -1,7 +1,20 @@
 import type { Prisma, UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { koreaDateKey } from "@/lib/date";
+import { inclusiveDateRange, koreaDateKey } from "@/lib/date";
 import { PAGE_SIZE,pageMeta,type PaginatedResult } from "@/lib/pagination";
+import {
+  buildTableSearchWhere,
+  tableSearchColumnOptions,
+  type TableSearchColumnDefinition
+} from "@/lib/table-search-filter";
+
+const userSearchColumns = [
+  { label: "아이디", value: "loginId", where: (q: string) => ({ loginId: { contains: q, mode: "insensitive" as const } }) },
+  { label: "이름", value: "name", where: (q: string) => ({ name: { contains: q, mode: "insensitive" as const } }) },
+  { label: "이메일", value: "email", where: (q: string) => ({ email: { contains: q, mode: "insensitive" as const } }) }
+] satisfies readonly TableSearchColumnDefinition<Prisma.UserWhereInput>[];
+
+export const userSearchColumnOptions = tableSearchColumnOptions(userSearchColumns);
 
 export type UserRow = {
   id: string;
@@ -24,12 +37,12 @@ export const roleOptions: Array<{ value: UserRole; label: string }> = [
 
 const roleLabels = Object.fromEntries(roleOptions.map((role) => [role.value, role.label])) as Record<UserRole, string>;
 
-export async function getUserRows(page:number, q = ""): Promise<PaginatedResult<UserRow>> {
-  const where = q ? { OR: [
-    { loginId: { contains: q, mode: "insensitive" as const } },
-    { name: { contains: q, mode: "insensitive" as const } },
-    { email: { contains: q, mode: "insensitive" as const } }
-  ] } : {};
+export async function getUserRows(page:number, q = "", searchBy = "ALL", from = "", to = ""): Promise<PaginatedResult<UserRow>> {
+  const createdAt = inclusiveDateRange({ from, to }, "Asia/Seoul");
+  const where = {
+    ...buildTableSearchWhere<Prisma.UserWhereInput>(q, searchBy, userSearchColumns),
+    ...(createdAt ? { createdAt } : {})
+  };
   const requestedSkip = (Math.max(1, page) - 1) * PAGE_SIZE;
   const userQuery = {
     where,

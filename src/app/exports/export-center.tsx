@@ -87,7 +87,7 @@ export function ExportCenter({ warehouses }: { warehouses: readonly WarehouseOpt
                 onChange={(event) => setInventoryStatus(event.target.value)}
                 value={inventoryStatus}
               >
-                <option value="">전체 상태</option>
+                <option value="">전체</option>
                 {inventoryStatuses.map((status) => (
                   <option key={status.value} value={status.value}>{status.label}</option>
                 ))}

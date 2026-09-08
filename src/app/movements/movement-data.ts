@@ -11,6 +11,7 @@ import {
 import { warehouseLabel, type WarehouseKind, type WarehouseLabel, type WarehouseOption } from "@/domain/warehouse";
 import { findAllergen, formatDate, movements } from "../reagent-data";
 import { PAGE_SIZE, pageMeta, paginateRows, type PaginatedResult } from "@/lib/pagination";
+import { matchesTableSearchColumn } from "@/lib/table-search-filter";
 
 export type MovementRow = {
   id: string;
@@ -28,11 +29,13 @@ export type MovementRow = {
 
 function sampleMovementRows(
   q = "",
+  searchBy = "ALL",
   type?: StockMovementKind,
   warehouse?: WarehouseKind,
-  warehouses?: readonly WarehouseOption[]
+  warehouses?: readonly WarehouseOption[],
+  from = "",
+  to = ""
 ): MovementRow[] {
-  const query = q.trim().toLocaleLowerCase("ko-KR");
   const typeLabel = type ? stockMovementTypeLabel(type) : undefined;
 
   return movements.map((movement) => {
@@ -55,31 +58,34 @@ function sampleMovementRows(
     };
   }).filter((movement) => {
     if (typeLabel && movement.type !== typeLabel) return false;
+    if (from && movement.date < from) return false;
+    if (to && movement.date > to) return false;
     if (
       warehouse &&
       movement.warehouse !== warehouseLabel(warehouse, warehouses) &&
       movement.destinationWarehouse !== warehouseLabel(warehouse, warehouses)
     ) return false;
-    if (!query) return true;
-
-    return [
-      movement.allergenName,
-      movement.allergenCode,
-      movement.lotNo,
-      movement.memo
-    ].some((value) => value.toLocaleLowerCase("ko-KR").includes(query));
+    return matchesTableSearchColumn(q, searchBy, {
+      allergenName: movement.allergenName,
+      allergenCode: movement.allergenCode,
+      lotNo: movement.lotNo,
+      reason: movement.memo
+    });
   });
 }
 
 export async function getMovementRows(
   page: number,
   q = "",
+  searchBy = "ALL",
   type?: StockMovementKind,
   warehouse?: WarehouseKind,
-  warehouses?: readonly WarehouseOption[]
+  warehouses?: readonly WarehouseOption[],
+  from = "",
+  to = ""
 ): Promise<PaginatedResult<MovementRow>> {
   try {
-    const where = buildMovementWhere({ q, type, warehouse });
+    const where = buildMovementWhere({ q, searchBy, type, warehouse, from, to });
     const requestedSkip = (Math.max(1, page) - 1) * PAGE_SIZE;
     const movementQuery = {
       where,
@@ -136,7 +142,7 @@ export async function getMovementRows(
     return handleDataSourceError(
       "movements",
       error,
-      () => paginateRows(sampleMovementRows(q, type, warehouse, warehouses), page)
+      () => paginateRows(sampleMovementRows(q, searchBy, type, warehouse, warehouses, from, to), page)
     );
   }
 }

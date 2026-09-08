@@ -3,6 +3,20 @@ import { prisma } from "@/lib/prisma";
 import { handleDataSourceError } from "@/lib/data-source";
 import { allergens } from "../reagent-data";
 import { PAGE_SIZE,pageMeta,paginateRows,type PaginatedResult } from "@/lib/pagination";
+import {
+  buildTableSearchWhere,
+  matchesTableSearchColumn,
+  tableSearchColumnOptions,
+  type TableSearchColumnDefinition
+} from "@/lib/table-search-filter";
+
+const allergenSearchColumns = [
+  { label: "시약 코드", value: "code", where: (q: string) => ({ code: { contains: q, mode: "insensitive" as const } }) },
+  { label: "시약명", value: "name", where: (q: string) => ({ name: { contains: q, mode: "insensitive" as const } }) },
+  { label: "분류", value: "category", where: (q: string) => ({ category: { contains: q, mode: "insensitive" as const } }) }
+] satisfies readonly TableSearchColumnDefinition<Prisma.AllergenWhereInput>[];
+
+export const allergenSearchColumnOptions = tableSearchColumnOptions(allergenSearchColumns);
 
 export type AllergenRow = {
   id: string;
@@ -26,13 +40,9 @@ function sampleAllergenRows(): AllergenRow[] {
   }));
 }
 
-export async function getAllergenRows(page:number, q = ""): Promise<PaginatedResult<AllergenRow>> {
+export async function getAllergenRows(page:number, q = "", searchBy = "ALL"): Promise<PaginatedResult<AllergenRow>> {
   try {
-    const where = q ? { OR: [
-      { code: { contains: q, mode: "insensitive" as const } },
-      { name: { contains: q, mode: "insensitive" as const } },
-      { category: { contains: q, mode: "insensitive" as const } }
-    ] } : {};
+    const where = buildTableSearchWhere<Prisma.AllergenWhereInput>(q, searchBy, allergenSearchColumns);
     const requestedSkip = (Math.max(1, page) - 1) * PAGE_SIZE;
     const allergenQuery = {
       where,
@@ -67,7 +77,9 @@ export async function getAllergenRows(page:number, q = ""): Promise<PaginatedRes
       source: "database"
     }))};
   } catch (error) {
-    return handleDataSourceError("allergens", error,()=>paginateRows(sampleAllergenRows(),page));
+    return handleDataSourceError("allergens", error,()=>paginateRows(sampleAllergenRows().filter((row) =>
+      matchesTableSearchColumn(q, searchBy, { code: row.code, name: row.name, category: row.category })
+    ),page));
   }
 }
 

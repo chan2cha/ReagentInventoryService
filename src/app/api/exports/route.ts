@@ -31,12 +31,22 @@ import {
   lotStatusLabel,
   type LotStatusFilter
 } from "@/domain/lot-status";
+import { isOrderStatusKind, orderStatusLabel } from "@/domain/order-status";
 import {
   isWarehouseKind,
   warehouseLabel,
   type WarehouseKind,
   type WarehouseOption
 } from "@/domain/warehouse";
+import {
+  lotSearchColumnOptions,
+  movementSearchColumnOptions,
+  orderSearchColumnOptions
+} from "@/domain/export-filters";
+import {
+  normalizeTableSearchColumn,
+  tableSearchColumnLabel
+} from "@/lib/table-search-filter";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -114,9 +124,9 @@ function parseReport(searchParams: URLSearchParams): ReportKind {
 
 function assertAllowedParameters(searchParams: URLSearchParams, report: ReportKind) {
   const allowed = {
-    inventory: new Set(["report", "q", "status", "warehouse"]),
-    movements: new Set(["report", "q", "from", "to", "type", "warehouse"]),
-    orders: new Set(["report", "q", "from", "to"]),
+    inventory: new Set(["report", "q", "searchBy", "status", "warehouse", "receivedFrom", "receivedTo", "expirationFrom", "expirationTo"]),
+    movements: new Set(["report", "q", "searchBy", "from", "to", "type", "warehouse"]),
+    orders: new Set(["report", "q", "searchBy", "status", "from", "to"]),
     combined: new Set([
       "report",
       "datasets",
@@ -294,17 +304,30 @@ function movementFilterValues(
   warehouseName = "warehouse"
 ) {
   const q = queryValue(searchParams, queryName);
+  const normalizedSearchBy = queryName === "q"
+    ? normalizeTableSearchColumn(queryValue(searchParams, "searchBy"), movementSearchColumnOptions)
+    : "ALL";
+  const searchBy = normalizedSearchBy === "ALL" ? undefined : normalizedSearchBy;
   const from = queryValue(searchParams, "from");
   const to = queryValue(searchParams, "to");
   const type = queryValue(searchParams, "type");
   const warehouse = warehouseFilterValue(searchParams, warehouseName);
 
-  return { q, from, to, type, warehouse };
+  return { q, searchBy, from, to, type, warehouse };
 }
 
 function orderFilterValues(searchParams: URLSearchParams) {
+  const normalizedSearchBy = normalizeTableSearchColumn(queryValue(searchParams, "searchBy"), orderSearchColumnOptions);
+  const status = queryValue(searchParams, "status");
+
+  if (status && status !== "ALL" && !isOrderStatusKind(status)) {
+    throw new Error("EXPORT_FILTER_ORDER_STATUS_INVALID");
+  }
+
   return {
     q: queryValue(searchParams, "q"),
+    searchBy: normalizedSearchBy === "ALL" ? undefined : normalizedSearchBy,
+    ...(status ? { status } : {}),
     from: queryValue(searchParams, "from"),
     to: queryValue(searchParams, "to")
   };
@@ -317,14 +340,31 @@ function inventoryFilterValues(
   warehouseName = "warehouse"
 ) {
   const q = queryValue(searchParams, queryName);
+  const normalizedSearchBy = queryName === "q"
+    ? normalizeTableSearchColumn(queryValue(searchParams, "searchBy"), lotSearchColumnOptions)
+    : "ALL";
+  const searchBy = normalizedSearchBy === "ALL" ? undefined : normalizedSearchBy;
   const statusValue = queryValue(searchParams, statusName);
   const warehouse = warehouseFilterValue(searchParams, warehouseName);
+  const receivedFrom = queryName === "q" ? queryValue(searchParams, "receivedFrom") : "";
+  const receivedTo = queryName === "q" ? queryValue(searchParams, "receivedTo") : "";
+  const expirationFrom = queryName === "q" ? queryValue(searchParams, "expirationFrom") : "";
+  const expirationTo = queryName === "q" ? queryValue(searchParams, "expirationTo") : "";
 
   if (statusValue && !isLotStatusFilter(statusValue)) {
     throw new Error("EXPORT_FILTER_STATUS_INVALID");
   }
 
-  return { q, status: statusValue as LotStatusFilter | "", warehouse };
+  return {
+    q,
+    searchBy,
+    status: statusValue as LotStatusFilter | "",
+    warehouse,
+    ...(receivedFrom ? { receivedFrom } : {}),
+    ...(receivedTo ? { receivedTo } : {}),
+    ...(expirationFrom ? { expirationFrom } : {}),
+    ...(expirationTo ? { expirationTo } : {})
+  };
 }
 
 function addInventoryFilters(
@@ -333,15 +373,24 @@ function addInventoryFilters(
   prefix = "",
   warehouses: readonly WarehouseOption[] = []
 ) {
-  if (values.q) filters.push({ label: `${prefix}검색어`, value: values.q });
+  if (values.q) {
+    if (values.searchBy) filters.push({ label: `${prefix}검색 구분`, value: tableSearchColumnLabel(values.searchBy, lotSearchColumnOptions) });
+    filters.push({ label: `${prefix}검색어`, value: values.q });
+  }
   if (values.status) {
     filters.push({
       label: `${prefix}상태`,
-      value: values.status === "ALL" ? "전체 상태" : lotStatusLabel(values.status)
+      value: values.status === "ALL" ? "전체" : lotStatusLabel(values.status)
     });
   }
   if (values.warehouse) {
     filters.push({ label: `${prefix}창고`, value: warehouseLabel(values.warehouse, warehouses) });
+  }
+  if (values.receivedFrom || values.receivedTo) {
+    filters.push({ label: `${prefix}입고일`, value: `${values.receivedFrom || "처음"} ~ ${values.receivedTo || "현재"}` });
+  }
+  if (values.expirationFrom || values.expirationTo) {
+    filters.push({ label: `${prefix}유통기한`, value: `${values.expirationFrom || "처음"} ~ ${values.expirationTo || "현재"}` });
   }
 }
 
@@ -351,7 +400,10 @@ function addMovementFilters(
   prefix = "",
   warehouses: readonly WarehouseOption[] = []
 ) {
-  if (values.q) filters.push({ label: `${prefix}검색어`, value: values.q });
+  if (values.q) {
+    if (values.searchBy) filters.push({ label: `${prefix}검색 구분`, value: tableSearchColumnLabel(values.searchBy, movementSearchColumnOptions) });
+    filters.push({ label: `${prefix}검색어`, value: values.q });
+  }
   if (values.from || values.to) {
     filters.push({
       label: `${prefix}기간`,
@@ -370,12 +422,18 @@ function addOrderFilters(
   filters: ExportMetadataFilter[],
   values: ReturnType<typeof orderFilterValues>
 ) {
-  if (values.q) filters.push({ label: "검색어", value: values.q });
+  if (values.q) {
+    if (values.searchBy) filters.push({ label: "검색 구분", value: tableSearchColumnLabel(values.searchBy, orderSearchColumnOptions) });
+    filters.push({ label: "검색어", value: values.q });
+  }
   if (values.from || values.to) {
     filters.push({
       label: "주문일",
       value: `${values.from || "처음"} ~ ${values.to || "현재"}`
     });
+  }
+  if (values.status && values.status !== "ALL" && isOrderStatusKind(values.status)) {
+    filters.push({ label: "주문 상태", value: orderStatusLabel(values.status) });
   }
 }
 
@@ -599,8 +657,12 @@ function filterError(error: Error) {
     EXPORT_FILTER_TO_INVALID: "종료일 형식이 올바르지 않습니다.",
     EXPORT_FILTER_TYPE_INVALID: "입출고 구분이 올바르지 않습니다.",
     EXPORT_FILTER_STATUS_INVALID: "재고 상태가 올바르지 않습니다.",
+    EXPORT_FILTER_ORDER_STATUS_INVALID: "주문 상태가 올바르지 않습니다.",
     EXPORT_FILTER_WAREHOUSE_INVALID: "창고 구분이 올바르지 않습니다.",
-    EXPORT_FILTER_DATE_RANGE_INVALID: "종료일은 시작일과 같거나 이후여야 합니다."
+    EXPORT_FILTER_DATE_RANGE_INVALID: "종료일은 시작일과 같거나 이후여야 합니다.",
+    DATE_FILTER_FROM_INVALID: "시작일 형식이 올바르지 않습니다.",
+    DATE_FILTER_TO_INVALID: "종료일 형식이 올바르지 않습니다.",
+    DATE_FILTER_RANGE_INVALID: "종료일은 시작일과 같거나 이후여야 합니다."
   };
 
   return messages[error.message];

@@ -1,17 +1,47 @@
 import { prisma } from "@/lib/prisma";
 import { handleDataSourceError } from "@/lib/data-source";
-import { addDateOnlyDays, dateOnlyUtc, koreaDateKey } from "@/lib/date";
-import { findAllergen, findClient, formatDate, orderItemSummary, orders } from "../reagent-data";
+import { addDateOnlyDays, dateOnlyUtc, inclusiveDateRange, koreaDateKey } from "@/lib/date";
+import { allergens, findAllergen, findClient, formatDate, orderItemSummary, orders } from "../reagent-data";
 import { type OrderOriginLabel, type OrderStatus, type ShipmentFulfillmentLabel } from "../reagent-data";
 import { PAGE_SIZE,pageMeta,paginateRows,type PageMeta } from "@/lib/pagination";
 import { pendingShipmentOrderWhere } from "@/domain/pending-shipment";
 import type { ItemQuantity } from "../item-quantity-summary";
+import type { Prisma } from "@prisma/client";
+import {
+  buildTableSearchWhere,
+  matchesTableSearchColumn,
+  tableSearchColumnOptions,
+  type TableSearchColumnDefinition
+} from "@/lib/table-search-filter";
+
+const shipmentOrderSearchColumns = [
+  { label: "주문번호", value: "orderNo", where: (q: string) => ({ orderNo: { contains: q, mode: "insensitive" as const } }) },
+  { label: "거래처", value: "clientName", where: (q: string) => ({ client: { is: { name: { contains: q, mode: "insensitive" as const } } } }) },
+  { label: "거래처 담당자", value: "clientManager", where: (q: string) => ({ client: { is: { managerName: { contains: q, mode: "insensitive" as const } } } }) },
+  { label: "처리자", value: "processor", where: (q: string) => ({ creator: { is: { name: { contains: q, mode: "insensitive" as const } } } }) },
+  { label: "시약명", value: "allergenName", where: (q: string) => ({ items: { some: { allergen: { is: { name: { contains: q, mode: "insensitive" as const } } } } } }) },
+  { label: "시약 코드", value: "allergenCode", where: (q: string) => ({ items: { some: { allergen: { is: { code: { contains: q, mode: "insensitive" as const } } } } } }) }
+] satisfies readonly TableSearchColumnDefinition<Prisma.OrderWhereInput>[];
+
+export const shipmentOrderSearchColumnOptions = tableSearchColumnOptions(shipmentOrderSearchColumns);
+
+const shipmentHistorySearchColumns = [
+  { label: "주문번호", value: "orderNo", where: (q: string) => ({ order: { is: { orderNo: { contains: q, mode: "insensitive" as const } } } }) },
+  { label: "거래처", value: "clientName", where: (q: string) => ({ order: { is: { client: { is: { name: { contains: q, mode: "insensitive" as const } } } } } }) },
+  { label: "처리자", value: "processor", where: (q: string) => ({ shipper: { is: { name: { contains: q, mode: "insensitive" as const } } } }) },
+  { label: "시약명", value: "allergenName", where: (q: string) => ({ items: { some: { reagentLot: { is: { allergen: { is: { name: { contains: q, mode: "insensitive" as const } } } } } } } }) },
+  { label: "시약 코드", value: "allergenCode", where: (q: string) => ({ items: { some: { reagentLot: { is: { allergen: { is: { code: { contains: q, mode: "insensitive" as const } } } } } } } }) },
+  { label: "출고 메모", value: "memo", where: (q: string) => ({ memo: { contains: q, mode: "insensitive" as const } }) }
+] satisfies readonly TableSearchColumnDefinition<Prisma.ShipmentWhereInput>[];
+
+export const shipmentHistorySearchColumnOptions = tableSearchColumnOptions(shipmentHistorySearchColumns);
 
 export type ShipmentOrderRow = {
   id: string;
   orderNo: string;
   clientName: string;
   clientManager: string;
+  processorName: string;
   orderDate: string;
   items: string;
   itemDetails: ItemQuantity[];
@@ -47,6 +77,7 @@ export type ShipmentHistoryRow = {
   orderId: string;
   orderNo: string;
   clientName: string;
+  processorName: string;
   shippedAt: string;
   itemSummary: string;
   itemDetails: ItemQuantity[];
@@ -83,10 +114,10 @@ function mapShipmentFulfillmentStatus(
   return fulfillmentStatus === "PARTIAL" ? "부분 출고" : "정상 출고";
 }
 
-function sampleShipmentOrders(): ShipmentOrderRow[] {
+function sampleShipmentOrders(q = "", searchBy = "ALL", from = "", to = ""): ShipmentOrderRow[] {
   return orders
     .filter((order) => order.status === "접수" || order.status === "준비중")
-    .map((order) => {
+    .map<ShipmentOrderRow>((order) => {
       const client = findClient(order.clientId);
 
       return {
@@ -94,6 +125,7 @@ function sampleShipmentOrders(): ShipmentOrderRow[] {
         orderNo: order.orderNo,
         clientName: client?.name ?? "-",
         clientManager: client?.manager ?? "-",
+        processorName: "-",
         orderDate: order.orderDate,
         items: orderItemSummary(order),
         itemDetails: order.items.map((item) => ({ code: findAllergen(item.allergenId)?.code ?? "-", quantity: item.quantity })),
@@ -101,6 +133,20 @@ function sampleShipmentOrders(): ShipmentOrderRow[] {
         status: order.status,
         source: "sample"
       };
+    }).filter((order) => {
+      if (from && order.orderDate < from) return false;
+      if (to && order.orderDate > to) return false;
+      return matchesTableSearchColumn(q, searchBy, {
+      orderNo: order.orderNo,
+      clientName: order.clientName,
+      clientManager: order.clientManager,
+      processor: order.processorName,
+      allergenName: order.itemDetails.map((item) => {
+        const allergen = allergens.find((candidate) => candidate.code === item.code);
+        return allergen?.name ?? "";
+      }).join(" "),
+        allergenCode: order.items
+      });
     });
 }
 
@@ -108,8 +154,11 @@ export async function getShipmentPageData(
   orderPage: number,
   historyPage: number,
   orderQ = "",
+  orderSearchBy = "ALL",
   historyQ = "",
-  orderOrigin: ShipmentOrderOrigin = "SHORTAGE_REORDER"
+  historySearchBy = "ALL",
+  orderOrigin: ShipmentOrderOrigin = "SHORTAGE_REORDER",
+  dates: { orderFrom?: string; orderTo?: string; historyFrom?: string; historyTo?: string } = {}
 ): Promise<{
   orders: ShipmentOrderRow[];
   shipmentHistory: ShipmentHistoryRow[];
@@ -119,23 +168,19 @@ export async function getShipmentPageData(
     const todayKey = koreaDateKey();
     const today = dateOnlyUtc(todayKey);
     const tomorrow = addDateOnlyDays(todayKey, 1);
+    const orderCreatedAt = inclusiveDateRange({ from: dates.orderFrom, to: dates.orderTo }, "Asia/Seoul");
+    const historyShippedAt = inclusiveDateRange({ from: dates.historyFrom, to: dates.historyTo }, "Asia/Seoul");
     const orderWhere = {
       ...pendingShipmentOrderWhere(),
       origin: orderOrigin,
-      ...(orderQ ? { OR: [
-        { orderNo: { contains: orderQ, mode: "insensitive" as const } },
-        { client: { is: { name: { contains: orderQ, mode: "insensitive" as const } } } },
-        { client: { is: { managerName: { contains: orderQ, mode: "insensitive" as const } } } },
-        { items: { some: { allergen: { is: { name: { contains: orderQ, mode: "insensitive" as const } } } } } },
-        { items: { some: { allergen: { is: { code: { contains: orderQ, mode: "insensitive" as const } } } } } }
-      ] } : {})
+      ...(orderCreatedAt ? { createdAt: orderCreatedAt } : {}),
+      ...buildTableSearchWhere<Prisma.OrderWhereInput>(orderQ, orderSearchBy, shipmentOrderSearchColumns)
     };
-    const historyWhere = { purpose: "ORDER" as const, ...(historyQ ? { OR: [
-      { order: { is: { orderNo: { contains: historyQ, mode: "insensitive" as const } } } },
-      { order: { is: { client: { is: { name: { contains: historyQ, mode: "insensitive" as const } } } } } },
-      { items: { some: { reagentLot: { is: { allergen: { is: { name: { contains: historyQ, mode: "insensitive" as const } } } } } } } },
-      { items: { some: { reagentLot: { is: { allergen: { is: { code: { contains: historyQ, mode: "insensitive" as const } } } } } } } }
-    ] } : {}) };
+    const historyWhere = {
+      purpose: "ORDER" as const,
+      ...(historyShippedAt ? { shippedAt: historyShippedAt } : {}),
+      ...buildTableSearchWhere<Prisma.ShipmentWhereInput>(historyQ, historySearchBy, shipmentHistorySearchColumns)
+    };
     const [orderTotal,historyTotal]=await Promise.all([prisma.order.count({where:orderWhere}),prisma.shipment.count({where:historyWhere})]);
     const orderMeta=pageMeta(orderPage,orderTotal); const historyMeta=pageMeta(historyPage,historyTotal);
     const warehouses = await prisma.warehouse.findMany({
@@ -153,6 +198,11 @@ export async function getShipmentPageData(
         where: orderWhere,
         include: {
           client: true,
+          creator: {
+            select: {
+              name: true
+            }
+          },
           items: {
             include: {
               allergen: true
@@ -186,6 +236,11 @@ export async function getShipmentPageData(
           shortageReorder: {
             select: {
               status: true
+            }
+          },
+          shipper: {
+            select: {
+              name: true
             }
           }
         },
@@ -222,6 +277,7 @@ export async function getShipmentPageData(
         orderNo: order.orderNo,
         clientName: order.client.name,
         clientManager: order.client.managerName ?? "-",
+        processorName: order.creator.name,
         orderDate: koreaDateKey(order.createdAt),
         items: order.items.map((item) => `${item.allergen.code} ${item.quantity}`).join(", "),
         itemDetails: order.items.map((item) => ({ code: item.allergen.code, quantity: item.quantity })),
@@ -253,6 +309,7 @@ export async function getShipmentPageData(
         orderId: shipment.orderId,
         orderNo: shipment.order.orderNo,
         clientName: shipment.order.client.name,
+        processorName: shipment.shipper.name,
         shippedAt: koreaDateKey(shipment.shippedAt),
         itemSummary: shipment.items
           .map((item) => `${item.reagentLot.allergen.code} · ${item.reagentLot.lotNo} · ${warehouseNames.get(item.warehouse) ?? item.warehouse} ${item.quantity}`)
@@ -274,7 +331,7 @@ export async function getShipmentPageData(
       }))
     };
   } catch (error) {
-    return handleDataSourceError("shipments", error, () => { const orderData=paginateRows(sampleShipmentOrders().filter(() => orderOrigin === "MANUAL"),orderPage); const historyData=paginateRows<ShipmentHistoryRow>([],historyPage); return ({
+    return handleDataSourceError("shipments", error, () => { const orderData=paginateRows(sampleShipmentOrders(orderQ, orderSearchBy, dates.orderFrom, dates.orderTo).filter(() => orderOrigin === "MANUAL"),orderPage); const historyData=paginateRows<ShipmentHistoryRow>([],historyPage); return ({
       orders: orderData.rows, orderMeta:orderData,
       shipmentHistory: historyData.rows, historyMeta:historyData
     });});

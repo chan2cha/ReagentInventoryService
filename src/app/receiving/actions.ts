@@ -62,9 +62,6 @@ export async function createReceivingLot(formData: FormData) {
     await fail("날짜 형식이 올바르지 않습니다.");
   }
 
-  if (expirationDate <= receivedDate) {
-    await fail("유통기한은 입고일보다 이후여야 합니다.");
-  }
 
   try {
     await prisma.$transaction(async (tx) => {

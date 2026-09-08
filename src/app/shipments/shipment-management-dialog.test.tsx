@@ -15,6 +15,7 @@ describe("ShipmentManagementDialog", () => {
       orderId: "order-1",
       orderNo: "ORD-001",
       clientName: "테스트 병원",
+      processorName: "출고 담당자",
       shippedAt: "2026-08-03",
       itemSummary: "R-001 2",
       itemDetails: Array.from({ length: 8 }, (_, index) => ({
@@ -48,6 +49,7 @@ describe("ShipmentManagementDialog", () => {
       orderId: "order-1",
       orderNo: "ORD-001",
       clientName: "테스트 병원",
+      processorName: "출고 담당자",
       shippedAt: "2026-08-03",
       itemSummary: "R-001 2",
       itemDetails: [{ code: "R-001", quantity: 2 }],

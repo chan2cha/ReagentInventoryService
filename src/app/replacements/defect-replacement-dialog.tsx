@@ -14,6 +14,7 @@ type ManualReplacementCandidate = {
   allergenName: string;
   lotNo: string;
   shippedQuantity: number;
+  processorName: string;
 };
 
 export function DefectReplacementDialog({ candidates }: { candidates: readonly ManualReplacementCandidate[] }) {
@@ -21,8 +22,8 @@ export function DefectReplacementDialog({ candidates }: { candidates: readonly M
   const options = useMemo<SearchableSelectOption[]>(() => candidates.map((item) => ({
     id: item.id,
     label: `${item.allergenCode} · ${item.allergenName}`,
-    description: `${item.clientName} · ${item.orderNo} · ${item.lotNo} · 출고 ${item.shippedQuantity}개`,
-    keywords: [item.clientName, item.orderNo, item.allergenCode, item.allergenName, item.lotNo]
+    description: `${item.clientName} · ${item.orderNo} · ${item.lotNo} · 출고 ${item.shippedQuantity}개 · 처리자 ${item.processorName}`,
+    keywords: [item.clientName, item.orderNo, item.allergenCode, item.allergenName, item.lotNo, item.processorName]
   })), [candidates]);
 
   return (

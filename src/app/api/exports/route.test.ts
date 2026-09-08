@@ -150,7 +150,7 @@ describe("GET /api/exports", () => {
 
   it("builds and audits a filtered inventory workbook", async () => {
     const response = await GET(request(
-      "report=inventory&q=%20R-001%20&status=NORMAL&warehouse=FINISHED_GOODS"
+      "report=inventory&q=%20R-001%20&searchBy=allergenCode&status=NORMAL&warehouse=FINISHED_GOODS&receivedFrom=2026-01-01&receivedTo=2026-12-31&expirationFrom=2027-01-01&expirationTo=2027-12-31"
     ));
 
     expect(response.status).toBe(200);
@@ -164,8 +164,13 @@ describe("GET /api/exports", () => {
       expect.anything(),
       {
         q: "R-001",
+        searchBy: "allergenCode",
         status: "NORMAL",
         warehouse: "FINISHED_GOODS",
+        receivedFrom: "2026-01-01",
+        receivedTo: "2026-12-31",
+        expirationFrom: "2027-01-01",
+        expirationTo: "2027-12-31",
         now: expect.any(Date)
       }
     );
@@ -184,9 +189,12 @@ describe("GET /api/exports", () => {
       metadata: expect.objectContaining({
         generatedBy: "관리자 (admin)",
         filters: [
+          { label: "검색 구분", value: "시약 코드" },
           { label: "검색어", value: "R-001" },
           { label: "상태", value: "정상" },
-          { label: "창고", value: "완제품" }
+          { label: "창고", value: "완제품" },
+          { label: "입고일", value: "2026-01-01 ~ 2026-12-31" },
+          { label: "유통기한", value: "2027-01-01 ~ 2027-12-31" }
         ]
       })
     }));
@@ -238,7 +246,7 @@ describe("GET /api/exports", () => {
 
   it("builds and audits a KST date-filtered order-item workbook", async () => {
     const response = await GET(request(
-      "report=orders&q=%20R-001%20&from=2026-07-21&to=2026-07-21"
+      "report=orders&q=%20R-001%20&searchBy=allergenCode&status=SHIPPED&from=2026-07-21&to=2026-07-21"
     ));
 
     expect(response.status).toBe(200);
@@ -246,6 +254,8 @@ describe("GET /api/exports", () => {
       expect.anything(),
       {
         q: "R-001",
+        searchBy: "allergenCode",
+        status: "SHIPPED",
         from: "2026-07-21",
         to: "2026-07-21"
       }
@@ -268,8 +278,10 @@ describe("GET /api/exports", () => {
       ],
       metadata: expect.objectContaining({
         filters: [
+          { label: "검색 구분", value: "시약 코드" },
           { label: "검색어", value: "R-001" },
-          { label: "주문일", value: "2026-07-21 ~ 2026-07-21" }
+          { label: "주문일", value: "2026-07-21 ~ 2026-07-21" },
+          { label: "주문 상태", value: "출고완료" }
         ]
       })
     }));
@@ -304,6 +316,13 @@ describe("GET /api/exports", () => {
     expect(await json(invalidStatusResponse)).toMatchObject({
       code: "EXPORT_FILTER_STATUS_INVALID",
       message: "재고 상태가 올바르지 않습니다."
+    });
+
+    const invalidOrderStatusResponse = await GET(request("report=orders&status=ready"));
+    expect(invalidOrderStatusResponse.status).toBe(400);
+    expect(await json(invalidOrderStatusResponse)).toMatchObject({
+      code: "EXPORT_FILTER_ORDER_STATUS_INVALID",
+      message: "주문 상태가 올바르지 않습니다."
     });
 
     const invalidWarehouseResponse = await GET(request(

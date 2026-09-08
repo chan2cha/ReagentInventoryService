@@ -10,16 +10,22 @@ import { Pagination } from "../pagination";
 import { TableSearch } from "../table-search";
 import { getReceivingAllergens } from "../receiving/receiving-data";
 import { ReceivingManagementDialog } from "./receiving-management-dialog";
-import { getReceivingRows, isReceivingStatusFilter } from "./receiving-data";
+import { getReceivingRows, isReceivingStatusFilter, receivingSearchColumnOptions } from "./receiving-data";
+import { normalizeTableSearchColumn } from "@/lib/table-search-filter";
+import { inclusiveDateRangeError } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
 
 export default async function ReceivingsPage({
   searchParams
 }: {
-  searchParams?: Promise<{ page?: string; q?: string; status?: string; warehouse?: string; from?: string; to?: string }>;
+  searchParams?: Promise<{ page?: string; q?: string; searchBy?: string; status?: string; warehouse?: string; from?: string; to?: string }>;
 }) {
   const params = await searchParams;
+  const searchBy = normalizeTableSearchColumn(params?.searchBy, receivingSearchColumnOptions);
+  const dateError = inclusiveDateRangeError(params?.from, params?.to);
+  const from = dateError ? "" : params?.from?.trim() ?? "";
+  const to = dateError ? "" : params?.to?.trim() ?? "";
   const [user, flash, allergens, activeWarehouses, allWarehouses] = await Promise.all([
     requireUser(),
     getFlashMessage(),
@@ -33,10 +39,11 @@ export default async function ReceivingsPage({
   const warehouse = allWarehouses.some((item) => item.code === warehouseParam) ? warehouseParam : undefined;
   const data = await getReceivingRows(parsePage(params?.page), {
     q: params?.q,
+    searchBy,
     status,
     warehouse,
-    from: params?.from,
-    to: params?.to
+    from,
+    to
   });
   const canWrite = can(user.role, "STOCK_WRITE");
   const databaseAllergens = allergens.filter((allergen) => allergen.source === "database");
@@ -50,11 +57,14 @@ export default async function ReceivingsPage({
       actionHref={canWrite ? "/receiving" : undefined}
     >
       <FlashMessage value={flash} />
+      {dateError ? <div className="page-alert" role="alert">{dateError}</div> : null}
       <div className="table-filter-toolbar extended-filter-toolbar">
         <TableSearch
+          columns={receivingSearchColumnOptions}
+          columnValue={searchBy}
           filters={[
             { label: "상태", name: "status", value: status, options: [
-              { label: "전체 상태", value: "ALL" },
+              { label: "전체", value: "ALL" },
               { label: "정상", value: "ACTIVE" },
               { label: "취소", value: "CANCELLED" }
             ] },
@@ -62,11 +72,11 @@ export default async function ReceivingsPage({
               { label: "전체 창고", value: "" },
               ...allWarehouses.map((item) => ({ label: item.name, value: item.code }))
             ] },
-            { kind: "date", label: "입고일 시작", name: "from", value: params?.from },
-            { kind: "date", label: "입고일 종료", name: "to", value: params?.to }
+            { kind: "date", group: "입고일", label: "시작일", max: params?.to, name: "from", value: params?.from },
+            { kind: "date", group: "입고일", label: "종료일", min: params?.from, name: "to", value: params?.to }
           ]}
           pathname="/receivings"
-          placeholder="시약명, 코드, 제조번호, 메모 검색"
+          placeholder="검색어 입력"
           title="입고 내역 검색"
           value={params?.q}
         />
@@ -76,7 +86,7 @@ export default async function ReceivingsPage({
         <Table>
           <thead>
             <tr>
-              <th>입고일</th><th>시약 / 제조번호</th><th>창고</th><th>입고수량</th><th>현재 창고재고</th><th>등록방식</th><th>상태</th><th>등록자</th>
+              <th>입고일</th><th>시약 / 제조번호</th><th>창고</th><th>입고수량</th><th>현재 창고재고</th><th>등록방식</th><th>메모</th><th>상태</th><th>등록자</th>
               {canWrite ? <th>관리</th> : null}
             </tr>
           </thead>
@@ -89,6 +99,7 @@ export default async function ReceivingsPage({
                 <td>{receiving.quantity}</td>
                 <td>{receiving.currentWarehouseQuantity}</td>
                 <td>{receiving.originLabel}</td>
+                <td>{receiving.memo || "-"}</td>
                 <td><StatusBadge status={receiving.statusLabel} /></td>
                 <td>{receiving.creatorName}</td>
                 {canWrite ? (
@@ -105,14 +116,14 @@ export default async function ReceivingsPage({
                 ) : null}
               </tr>
             ))}
-            {data.rows.length === 0 ? <tr><td className="table-empty" colSpan={canWrite ? 9 : 8}>조건에 맞는 입고 내역이 없습니다.</td></tr> : null}
+            {data.rows.length === 0 ? <tr><td className="table-empty" colSpan={canWrite ? 10 : 9}>조건에 맞는 입고 내역이 없습니다.</td></tr> : null}
           </tbody>
         </Table>
       </Panel>
       <Pagination
         page={data.page}
         pathname="/receivings"
-        preserve={{ q: params?.q, status, warehouse, from: params?.from, to: params?.to }}
+        preserve={{ q: params?.q, searchBy, status, warehouse, from, to }}
         total={data.total}
         totalPages={data.totalPages}
       />

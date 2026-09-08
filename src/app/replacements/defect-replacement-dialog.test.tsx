@@ -28,7 +28,8 @@ describe("DefectReplacementDialog", () => {
         allergenCode: "EGG-01",
         allergenName: "계란",
         lotNo: "LOT-EGG-001",
-        shippedQuantity: 3
+        shippedQuantity: 3,
+        processorName: "출고 담당자"
       }]} />
     );
 

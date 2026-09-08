@@ -87,6 +87,86 @@ export async function registerDefectReplacement(db: PrismaClient, input: {
   });
 }
 
+export async function updateDefectReplacement(db: PrismaClient, input: {
+  replacementId: string;
+  shipmentItemId: string;
+  quantity: number;
+  reason: string;
+  actorId: string;
+}) {
+  if (!input.replacementId.trim()) throw new Error("REPLACEMENT_NOT_FOUND");
+  if (!Number.isSafeInteger(input.quantity) || input.quantity < 1) throw new Error("REPLACEMENT_QUANTITY_INVALID");
+  const reason = input.reason.trim();
+  if (!reason) throw new Error("REPLACEMENT_REASON_REQUIRED");
+  if (reason.length > 500) throw new Error("REPLACEMENT_REASON_INVALID");
+
+  return runSerializableTransaction(db, async (tx) => {
+    const replacement = await tx.replacement.findUnique({ where: { id: input.replacementId } });
+    if (!replacement) throw new Error("REPLACEMENT_NOT_FOUND");
+    if (replacement.origin !== "PRODUCT_DEFECT") throw new Error("REPLACEMENT_ORIGIN_NOT_EDITABLE");
+    if (replacement.status !== "CONFIRMED" || replacement.replacementShipmentId) {
+      throw new Error("REPLACEMENT_NOT_EDITABLE");
+    }
+
+    const item = await tx.shipmentItem.findUnique({
+      where: { id: input.shipmentItemId },
+      include: { shipment: true, replacement: true }
+    });
+    if (!item || item.shipment.status !== "SHIPPED" || item.shipment.purpose !== "ORDER") {
+      throw new Error("ORIGINAL_SHIPMENT_ITEM_NOT_FOUND");
+    }
+    if (item.replacement && item.replacement.id !== replacement.id) throw new Error("REPLACEMENT_ALREADY_EXISTS");
+    if (input.quantity > item.quantity) throw new Error("REPLACEMENT_QUANTITY_EXCEEDS_SHIPMENT");
+
+    const updated = await tx.replacement.update({
+      where: { id: replacement.id },
+      data: {
+        originalShipmentItemId: item.id,
+        confirmedQuantity: input.quantity,
+        reason
+      }
+    });
+    await tx.auditLog.create({ data: {
+      action: "REPLACEMENT_UPDATE",
+      entityType: "REPLACEMENT",
+      entityId: replacement.id,
+      description: `${replacement.replacementNo} 제품 하자 교환 수정: ${input.quantity}개, ${reason}`,
+      actorId: input.actorId
+    }});
+    return updated;
+  });
+}
+
+export async function deleteDefectReplacement(db: PrismaClient, input: {
+  replacementId: string;
+  reason: string;
+  actorId: string;
+}) {
+  if (!input.replacementId.trim()) throw new Error("REPLACEMENT_NOT_FOUND");
+  const reason = input.reason.trim();
+  if (!reason) throw new Error("REPLACEMENT_DELETE_REASON_REQUIRED");
+  if (reason.length > 200) throw new Error("REPLACEMENT_DELETE_REASON_INVALID");
+
+  return runSerializableTransaction(db, async (tx) => {
+    const replacement = await tx.replacement.findUnique({ where: { id: input.replacementId } });
+    if (!replacement) throw new Error("REPLACEMENT_NOT_FOUND");
+    if (replacement.origin !== "PRODUCT_DEFECT") throw new Error("REPLACEMENT_ORIGIN_NOT_EDITABLE");
+    if (replacement.status !== "CONFIRMED" || replacement.replacementShipmentId) {
+      throw new Error("REPLACEMENT_NOT_EDITABLE");
+    }
+
+    await tx.replacement.delete({ where: { id: replacement.id } });
+    await tx.auditLog.create({ data: {
+      action: "REPLACEMENT_DELETE",
+      entityType: "REPLACEMENT",
+      entityId: replacement.id,
+      description: `${replacement.replacementNo} 제품 하자 교환 삭제: ${reason}`,
+      actorId: input.actorId
+    }});
+    return replacement;
+  });
+}
+
 export async function completeReplacement(db: PrismaClient, input: {
   replacementId: string;
   disposition: ReturnDisposition;
@@ -103,18 +183,21 @@ export async function completeReplacement(db: PrismaClient, input: {
     const now = input.now ?? new Date();
     const todayKey = koreaDateKey(now);
     const tomorrow = addDateOnlyDays(todayKey, 1);
-    const policy = await tx.replacementPolicy.findUniqueOrThrow({ where: { id: REPLACEMENT_POLICY_ID } });
-    const minimumExpiration = addDateOnlyDays(todayKey, policy.minimumDeliveryShelfDays);
+    const isDefectReplacement = replacement.origin === "PRODUCT_DEFECT";
+    const policy = isDefectReplacement
+      ? null
+      : await tx.replacementPolicy.findUniqueOrThrow({ where: { id: REPLACEMENT_POLICY_ID } });
+    const eligibleLotWhere: Prisma.ReagentLotWhereInput = {
+      allergenId: replacement.originalShipmentItem.allergenId,
+      isActive: true,
+      receivedDate: { lt: tomorrow },
+      ...(policy ? { expirationDate: { gte: addDateOnlyDays(todayKey, policy.minimumDeliveryShelfDays) } } : {})
+    };
     const stocks = await tx.warehouseStock.findMany({
       where: {
         warehouse: "FINISHED_GOODS",
         quantity: { gt: 0 },
-        reagentLot: { is: {
-          allergenId: replacement.originalShipmentItem.allergenId,
-          isActive: true,
-          receivedDate: { lt: tomorrow },
-          expirationDate: { gte: minimumExpiration }
-        } }
+        reagentLot: { is: eligibleLotWhere }
       },
       include: { reagentLot: true },
       orderBy: [
@@ -130,17 +213,17 @@ export async function completeReplacement(db: PrismaClient, input: {
       allocations.push({ id: stock.reagentLotId, quantity });
       remaining -= quantity;
     }
-    if (remaining > 0) throw new Error("REPLACEMENT_STOCK_INSUFFICIENT");
+    if (remaining > 0) {
+      throw new Error(isDefectReplacement
+        ? "DEFECT_REPLACEMENT_STOCK_INSUFFICIENT"
+        : "REPLACEMENT_STOCK_INSUFFICIENT");
+    }
     for (const allocation of allocations) {
       const changed = await tx.warehouseStock.updateMany({ where: {
         reagentLotId: allocation.id,
         warehouse: "FINISHED_GOODS",
         quantity: { gte: allocation.quantity },
-        reagentLot: { is: {
-          isActive: true,
-          receivedDate: { lt: tomorrow },
-          expirationDate: { gte: minimumExpiration }
-        } }
+        reagentLot: { is: eligibleLotWhere }
       }, data: { quantity: { decrement: allocation.quantity } } });
       if (changed.count !== 1) throw new RetryableTransactionError();
     }

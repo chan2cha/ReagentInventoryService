@@ -3,6 +3,22 @@ import { prisma } from "@/lib/prisma";
 import { handleDataSourceError } from "@/lib/data-source";
 import { clients } from "../reagent-data";
 import { PAGE_SIZE,pageMeta,paginateRows,type PaginatedResult } from "@/lib/pagination";
+import {
+  buildTableSearchWhere,
+  matchesTableSearchColumn,
+  tableSearchColumnOptions,
+  type TableSearchColumnDefinition
+} from "@/lib/table-search-filter";
+
+const clientSearchColumns = [
+  { label: "거래처명", value: "name", where: (q: string) => ({ name: { contains: q, mode: "insensitive" as const } }) },
+  { label: "지역", value: "region", where: (q: string) => ({ region: { contains: q, mode: "insensitive" as const } }) },
+  { label: "담당자", value: "managerName", where: (q: string) => ({ managerName: { contains: q, mode: "insensitive" as const } }) },
+  { label: "납품과", value: "deliveryDepartment", where: (q: string) => ({ deliveryDepartment: { contains: q, mode: "insensitive" as const } }) },
+  { label: "메모", value: "memo", where: (q: string) => ({ memo: { contains: q, mode: "insensitive" as const } }) }
+] satisfies readonly TableSearchColumnDefinition<Prisma.ClientWhereInput>[];
+
+export const clientSearchColumnOptions = tableSearchColumnOptions(clientSearchColumns);
 
 export type ClientRow = {
   id: string;
@@ -30,15 +46,9 @@ function sampleClientRows(): ClientRow[] {
   }));
 }
 
-export async function getClientRows(page:number, q = ""): Promise<PaginatedResult<ClientRow>> {
+export async function getClientRows(page:number, q = "", searchBy = "ALL"): Promise<PaginatedResult<ClientRow>> {
   try {
-    const where = q ? { OR: [
-      { name: { contains: q, mode: "insensitive" as const } },
-      { region: { contains: q, mode: "insensitive" as const } },
-      { managerName: { contains: q, mode: "insensitive" as const } },
-      { deliveryDepartment: { contains: q, mode: "insensitive" as const } },
-      { memo: { contains: q, mode: "insensitive" as const } }
-    ] } : {};
+    const where = buildTableSearchWhere<Prisma.ClientWhereInput>(q, searchBy, clientSearchColumns);
     const requestedSkip = (Math.max(1, page) - 1) * PAGE_SIZE;
     const clientQuery = {
       where,
@@ -74,7 +84,15 @@ export async function getClientRows(page:number, q = ""): Promise<PaginatedResul
       source: "database"
     }))};
   } catch (error) {
-    return handleDataSourceError("clients", error,()=>paginateRows(sampleClientRows(),page));
+    return handleDataSourceError("clients", error,()=>paginateRows(sampleClientRows().filter((row) =>
+      matchesTableSearchColumn(q, searchBy, {
+        name: row.name,
+        region: row.region,
+        managerName: row.manager,
+        deliveryDepartment: row.deliveryDepartment,
+        memo: row.memo
+      })
+    ),page));
   }
 }
 

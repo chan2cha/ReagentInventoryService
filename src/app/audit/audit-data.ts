@@ -1,6 +1,21 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PAGE_SIZE, pageMeta } from "@/lib/pagination";
+import { inclusiveDateRange } from "@/lib/date";
+import {
+  buildTableSearchWhere,
+  tableSearchColumnOptions,
+  type TableSearchColumnDefinition
+} from "@/lib/table-search-filter";
+
+const auditSearchColumns = [
+  { label: "작업", value: "action", where: auditActionWhere },
+  { label: "대상", value: "entityType", where: (q: string) => ({ entityType: { contains: q, mode: "insensitive" as const } }) },
+  { label: "상세 내용", value: "description", where: (q: string) => ({ description: { contains: q, mode: "insensitive" as const } }) },
+  { label: "처리자", value: "actor", where: (q: string) => ({ actor: { is: { name: { contains: q, mode: "insensitive" as const } } } }) }
+] satisfies readonly TableSearchColumnDefinition<Prisma.AuditLogWhereInput>[];
+
+export const auditSearchColumnOptions = tableSearchColumnOptions(auditSearchColumns);
 
 const actionLabels: Record<string, string> = {
   ORDER_CANCEL: "주문 취소",
@@ -21,8 +36,26 @@ const actionLabels: Record<string, string> = {
   RECEIVING_VOID: "입고 취소"
 };
 
-export async function getAuditRows(requestedPage: number, q = "") {
-  const where = q ? { OR: [{ action: { contains: q, mode: "insensitive" as const } }, { description: { contains: q, mode: "insensitive" as const } }, { actor: { is: { name: { contains: q, mode: "insensitive" as const } } } }] } : {};
+function auditActionWhere(q: string): Prisma.AuditLogWhereInput {
+  const normalized = q.toLocaleLowerCase("ko-KR");
+  const matchingActions = Object.entries(actionLabels)
+    .filter(([, label]) => label.toLocaleLowerCase("ko-KR").includes(normalized))
+    .map(([action]) => action);
+
+  return matchingActions.length > 0
+    ? { OR: [
+        { action: { contains: q, mode: "insensitive" } },
+        { action: { in: matchingActions } }
+      ] }
+    : { action: { contains: q, mode: "insensitive" } };
+}
+
+export async function getAuditRows(requestedPage: number, q = "", searchBy = "ALL", from = "", to = "") {
+  const createdAt = inclusiveDateRange({ from, to }, "Asia/Seoul");
+  const where = {
+    ...buildTableSearchWhere<Prisma.AuditLogWhereInput>(q, searchBy, auditSearchColumns),
+    ...(createdAt ? { createdAt } : {})
+  };
   const requestedSkip = (Math.max(1, requestedPage) - 1) * PAGE_SIZE;
   const auditQuery = {
     where, include: { actor: { select: { name: true, loginId: true } } },

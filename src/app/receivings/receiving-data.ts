@@ -2,6 +2,22 @@ import type { Prisma, ReceivingStatus } from "@prisma/client";
 import { receivingHistoryFlags, receivingOriginLabel, receivingStatusLabel } from "@/domain/receiving";
 import { prisma } from "@/lib/prisma";
 import { PAGE_SIZE, pageMeta, type PaginatedResult } from "@/lib/pagination";
+import { inclusiveDateRange } from "@/lib/date";
+import {
+  buildTableSearchWhere,
+  tableSearchColumnOptions,
+  type TableSearchColumnDefinition
+} from "@/lib/table-search-filter";
+
+const receivingSearchColumns = [
+  { label: "시약명", value: "allergenName", where: (q: string) => ({ reagentLot: { is: { allergen: { is: { name: { contains: q, mode: "insensitive" as const } } } } } }) },
+  { label: "시약 코드", value: "allergenCode", where: (q: string) => ({ reagentLot: { is: { allergen: { is: { code: { contains: q, mode: "insensitive" as const } } } } } }) },
+  { label: "제조번호", value: "lotNo", where: (q: string) => ({ reagentLot: { is: { lotNo: { contains: q, mode: "insensitive" as const } } } }) },
+  { label: "메모", value: "memo", where: (q: string) => ({ memo: { contains: q, mode: "insensitive" as const } }) },
+  { label: "등록자", value: "creator", where: (q: string) => ({ creator: { is: { name: { contains: q, mode: "insensitive" as const } } } }) }
+] satisfies readonly TableSearchColumnDefinition<Prisma.ReceivingWhereInput>[];
+
+export const receivingSearchColumnOptions = tableSearchColumnOptions(receivingSearchColumns);
 
 export type ReceivingStatusFilter = "ALL" | ReceivingStatus;
 
@@ -33,37 +49,21 @@ function dateInput(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-function dateBoundary(value: string | undefined, nextDay = false) {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(date.getTime())) return undefined;
-  if (nextDay) date.setUTCDate(date.getUTCDate() + 1);
-  return date;
-}
-
 export function isReceivingStatusFilter(value: string): value is ReceivingStatusFilter {
   return ["ALL", "ACTIVE", "CANCELLED"].includes(value);
 }
 
 export async function getReceivingRows(
   requestedPage: number,
-  filters: { q?: string; status?: ReceivingStatusFilter; warehouse?: string; from?: string; to?: string }
+  filters: { q?: string; searchBy?: string; status?: ReceivingStatusFilter; warehouse?: string; from?: string; to?: string }
 ): Promise<PaginatedResult<ReceivingRow>> {
   const q = filters.q?.trim() ?? "";
-  const from = dateBoundary(filters.from);
-  const to = dateBoundary(filters.to, true);
+  const receivedDate = inclusiveDateRange({ from: filters.from, to: filters.to });
   const where = {
     ...(filters.status && filters.status !== "ALL" ? { status: filters.status } : {}),
     ...(filters.warehouse ? { warehouse: filters.warehouse } : {}),
-    ...(from || to ? { receivedDate: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } } : {}),
-    ...(q ? {
-      OR: [
-        { memo: { contains: q, mode: "insensitive" as const } },
-        { reagentLot: { is: { lotNo: { contains: q, mode: "insensitive" as const } } } },
-        { reagentLot: { is: { allergen: { is: { name: { contains: q, mode: "insensitive" as const } } } } } },
-        { reagentLot: { is: { allergen: { is: { code: { contains: q, mode: "insensitive" as const } } } } } }
-      ]
-    } : {})
+    ...(receivedDate ? { receivedDate } : {}),
+    ...buildTableSearchWhere<Prisma.ReceivingWhereInput>(q, filters.searchBy, receivingSearchColumns)
   } satisfies Prisma.ReceivingWhereInput;
   const requestedSkip = (Math.max(1, requestedPage) - 1) * PAGE_SIZE;
   const query = {

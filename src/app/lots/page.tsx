@@ -21,6 +21,9 @@ import { LotTableFilters } from "./lot-table-filters";
 import { LotSortControl } from "./lot-sort-control";
 import { FlashMessage } from "../flash-message";
 import { getFlashMessage } from "@/lib/flash-message";
+import { lotSearchColumnOptions } from "@/domain/export-filters";
+import { normalizeTableSearchColumn } from "@/lib/table-search-filter";
+import { inclusiveDateRangeError } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
 
@@ -30,12 +33,31 @@ export default async function LotsPage({
   searchParams?: Promise<{
     page?: string;
     q?: string;
+    receivedFrom?: string;
+    receivedTo?: string;
+    expirationFrom?: string;
+    expirationTo?: string;
+    searchBy?: string;
     status?: string;
     warehouse?: string;
     sort?: string;
   }>;
 }) {
   const params = await searchParams;
+  const searchBy = normalizeTableSearchColumn(params?.searchBy, lotSearchColumnOptions);
+  const receivedDateError = inclusiveDateRangeError(params?.receivedFrom, params?.receivedTo);
+  const expirationDateError = inclusiveDateRangeError(params?.expirationFrom, params?.expirationTo);
+  const dateError = receivedDateError ? `입고일: ${receivedDateError}` : expirationDateError ? `유통기한: ${expirationDateError}` : "";
+  const dates = {
+    ...(!receivedDateError ? {
+      receivedFrom: params?.receivedFrom?.trim(),
+      receivedTo: params?.receivedTo?.trim()
+    } : {}),
+    ...(!expirationDateError ? {
+      expirationFrom: params?.expirationFrom?.trim(),
+      expirationTo: params?.expirationTo?.trim()
+    } : {})
+  };
   const [user, flash, warehouses, warehouseLabels] = await Promise.all([
     requireUser(), getFlashMessage(), getWarehouseOptions(), getWarehouseOptions(false)
   ]);
@@ -48,9 +70,11 @@ export default async function LotsPage({
   const data = await getLotRows(
     parsePage(params?.page),
     params?.q?.trim(),
+    searchBy,
     lotStatus,
     warehouse,
-    lotSort
+    lotSort,
+    dates
   );
   const lotRows = data.rows;
   const canWrite = can(user.role, "STOCK_WRITE");
@@ -65,9 +89,15 @@ export default async function LotsPage({
       actionHref={canWrite ? "/receiving" : undefined}
     >
       <FlashMessage value={flash} />
+      {dateError ? <div className="page-alert" role="alert">{dateError}</div> : null}
       <div className="table-filter-toolbar extended-filter-toolbar">
         <LotTableFilters
+          expirationFrom={params?.expirationFrom}
+          expirationTo={params?.expirationTo}
           q={params?.q}
+          receivedFrom={params?.receivedFrom}
+          receivedTo={params?.receivedTo}
+          searchBy={searchBy}
           status={lotStatus}
           warehouse={warehouse}
           sort={lotSort}
@@ -77,7 +107,8 @@ export default async function LotsPage({
           <ExportDownloadButton
             fallbackFileName="재고-현황.xlsx"
             label="현재 조건 엑셀"
-            query={{ report: "inventory", q: params?.q, status: lotStatus, warehouse }}
+            disabled={Boolean(dateError)}
+            query={{ report: "inventory", q: params?.q, searchBy, ...dates, status: lotStatus, warehouse }}
           />
         ) : null}
       </div>
@@ -85,18 +116,23 @@ export default async function LotsPage({
         headerAction={(
           <LotSortControl
             defaultSort={DEFAULT_LOT_SORT}
+            expirationFrom={dates.expirationFrom}
+            expirationTo={dates.expirationTo}
             options={LOT_SORT_KINDS.map((value) => ({
               label: lotSortLabel(value),
               value
             }))}
             q={params?.q?.trim()}
+            receivedFrom={dates.receivedFrom}
+            receivedTo={dates.receivedTo}
+            searchBy={searchBy}
             sort={lotSort}
             status={lotStatus}
             warehouse={warehouse}
           />
         )}
         title="창고별 입고분 목록"
-        note={`${lotSourceLabel(lotRows)} · ${lotStatus === "ALL" ? "전체 상태" : lotStatus ? lotStatusLabel(lotStatus) : "재고 보유"}${warehouse ? ` · ${warehouseLabel(warehouse, warehouseLabels)}` : ""}`}
+        note={`${lotSourceLabel(lotRows)} · ${lotStatus === "ALL" ? "전체" : lotStatus ? lotStatusLabel(lotStatus) : "재고 보유"}${warehouse ? ` · ${warehouseLabel(warehouse, warehouseLabels)}` : ""}`}
       >
         <div className="lot-inventory-table">
           <Table>
@@ -155,6 +191,8 @@ export default async function LotsPage({
           pathname="/lots"
           preserve={{
             q: params?.q,
+            ...dates,
+            searchBy,
             status: lotStatus,
             warehouse,
             sort: lotSort === DEFAULT_LOT_SORT ? undefined : lotSort

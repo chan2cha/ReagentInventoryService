@@ -8,11 +8,11 @@ describe("export query filters", () => {
       AND: [
         { reagentLot: { is: { isActive: true } } },
         { quantity: { gt: 0 } },
-        { reagentLot: { is: { OR: [
-          { lotNo: { contains: "EGG", mode: "insensitive" } },
-          { allergen: { is: { name: { contains: "EGG", mode: "insensitive" } } } },
-          { allergen: { is: { code: { contains: "EGG", mode: "insensitive" } } } }
-        ] } } }
+        { OR: [
+          { reagentLot: { is: { allergen: { is: { name: { contains: "EGG", mode: "insensitive" } } } } } },
+          { reagentLot: { is: { allergen: { is: { code: { contains: "EGG", mode: "insensitive" } } } } } },
+          { reagentLot: { is: { lotNo: { contains: "EGG", mode: "insensitive" } } } }
+        ] }
       ]
     });
     expect(buildWarehouseStockWhere({ q: "   " })).toEqual({ AND: [
@@ -44,7 +44,7 @@ describe("export query filters", () => {
     }, now)).toEqual({
       AND: [
         { reagentLot: { is: { isActive: true } } },
-        { reagentLot: { is: { OR: expect.any(Array) } } },
+        { OR: expect.any(Array) },
         {
           quantity: { not: 0 },
           reagentLot: { is: {
@@ -58,6 +58,29 @@ describe("export query filters", () => {
       .toThrow("EXPORT_FILTER_STATUS_INVALID");
     expect(() => buildWarehouseStockWhere({ warehouse: "finished" }, now))
       .toThrow("EXPORT_FILTER_WAREHOUSE_INVALID");
+
+    expect(buildWarehouseStockWhere({ q: "LOT-001", searchBy: "lotNo" })).toMatchObject({
+      AND: [
+        expect.any(Object),
+        expect.any(Object),
+        { reagentLot: { is: { lotNo: { contains: "LOT-001", mode: "insensitive" } } } }
+      ]
+    });
+    expect(buildWarehouseStockWhere({
+      receivedFrom: "2026-09-01",
+      receivedTo: "2026-09-02",
+      expirationFrom: "2027-01-01",
+      expirationTo: "2027-12-31"
+    })).toMatchObject({ AND: expect.arrayContaining([
+      { reagentLot: { is: { receivedDate: {
+        gte: new Date("2026-09-01T00:00:00.000Z"),
+        lt: new Date("2026-09-03T00:00:00.000Z")
+      } } } },
+      { reagentLot: { is: { expirationDate: {
+        gte: new Date("2027-01-01T00:00:00.000Z"),
+        lt: new Date("2028-01-01T00:00:00.000Z")
+      } } } }
+    ]) });
 
     expect([
       lotStatusKindFromSnapshot({ currentQuantity: 0, expirationDate: "2026-07-12" }, now),
@@ -85,7 +108,7 @@ describe("export query filters", () => {
       }
     });
     expect(where.OR).toHaveLength(4);
-    expect(where.OR?.[0]).toEqual({
+    expect(where.OR).toContainEqual({
       reason: { contains: "order-1", mode: "insensitive" }
     });
     expect(where.AND).toEqual([{
@@ -94,6 +117,9 @@ describe("export query filters", () => {
         { destinationWarehouse: "FINISHED_GOODS" }
       ]
     }]);
+    expect(buildMovementWhere({ q: "긴급", searchBy: "reason" })).toEqual({
+      reason: { contains: "긴급", mode: "insensitive" }
+    });
   });
 
   it("supports independent from and through-date filters", () => {
@@ -126,7 +152,7 @@ describe("export query filters", () => {
       gte: new Date("2026-07-20T15:00:00.000Z"),
       lt: new Date("2026-07-21T15:00:00.000Z")
     });
-    expect(where.OR).toHaveLength(6);
+    expect(where.OR).toHaveLength(7);
     expect(where.OR?.[0]).toEqual({
       orderNo: { contains: "서울", mode: "insensitive" }
     });
@@ -139,6 +165,12 @@ describe("export query filters", () => {
         }
       }
     });
+    expect(buildOrderWhere({ q: "홍길동", searchBy: "processor" })).toEqual({
+      creator: { is: { name: { contains: "홍길동", mode: "insensitive" } } }
+    });
+    expect(buildOrderWhere({ status: "READY_TO_SHIP" })).toEqual({
+      status: "READY_TO_SHIP"
+    });
   });
 
   it("rejects invalid order export dates", () => {
@@ -146,5 +178,7 @@ describe("export query filters", () => {
       .toThrow("EXPORT_FILTER_DATE_RANGE_INVALID");
     expect(() => buildOrderWhere({ from: "2026-02-30" }))
       .toThrow("EXPORT_FILTER_FROM_INVALID");
+    expect(() => buildOrderWhere({ status: "ready" }))
+      .toThrow("EXPORT_FILTER_ORDER_STATUS_INVALID");
   });
 });

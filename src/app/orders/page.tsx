@@ -10,38 +10,34 @@ import { FlashMessage } from "../flash-message";
 import { getFlashMessage } from "@/lib/flash-message";
 import { ItemQuantitySummary } from "../item-quantity-summary";
 import { ExportDownloadButton } from "../exports/export-download-button";
-import { buildOrderWhere } from "@/domain/export-filters";
+import { orderSearchColumnOptions } from "@/domain/export-filters";
+import { normalizeTableSearchColumn } from "@/lib/table-search-filter";
+import { inclusiveDateRangeError } from "@/lib/date";
+import {
+  ORDER_STATUS_KINDS,
+  isOrderStatusFilter,
+  orderStatusLabel
+} from "@/domain/order-status";
 
 export const dynamic = "force-dynamic";
 
-function orderDateError(from: string, to: string) {
-  try {
-    buildOrderWhere({ from, to });
-    return "";
-  } catch (error) {
-    if (!(error instanceof Error)) return "주문일 조건이 올바르지 않습니다.";
-    if (error.message === "EXPORT_FILTER_FROM_INVALID") return "시작일 형식이 올바르지 않습니다.";
-    if (error.message === "EXPORT_FILTER_TO_INVALID") return "종료일 형식이 올바르지 않습니다.";
-    if (error.message === "EXPORT_FILTER_DATE_RANGE_INVALID") {
-      return "종료일은 시작일과 같거나 이후여야 합니다.";
-    }
-    return "주문일 조건이 올바르지 않습니다.";
-  }
-}
 export default async function OrdersPage({
   searchParams
 }: {
-  searchParams?: Promise<{ page?: string; q?: string; from?: string; to?: string }>;
+  searchParams?: Promise<{ page?: string; q?: string; searchBy?: string; status?: string; from?: string; to?: string }>;
 }) {
   const params = await searchParams;
+  const searchBy = normalizeTableSearchColumn(params?.searchBy, orderSearchColumnOptions);
+  const statusParam = params?.status?.trim() ?? "";
+  const status = isOrderStatusFilter(statusParam) ? statusParam : undefined;
   const fromValue = params?.from?.trim() ?? "";
   const toValue = params?.to?.trim() ?? "";
-  const dateError = orderDateError(fromValue, toValue);
+  const dateError = inclusiveDateRangeError(fromValue, toValue);
   const from = dateError ? "" : fromValue;
   const to = dateError ? "" : toValue;
   const [user, data, flash, editOptions] = await Promise.all([
     requireUser(),
-    getOrderRows(parsePage(params?.page), params?.q?.trim(), from, to),
+    getOrderRows(parsePage(params?.page), params?.q?.trim(), searchBy, from, to, status),
     getFlashMessage(),
     getOrderFormData()
   ]);
@@ -61,10 +57,25 @@ export default async function OrdersPage({
       {dateError ? <div className="page-alert" role="alert">{dateError}</div> : null}
       <div className="table-filter-toolbar extended-filter-toolbar">
         <TableSearch
-          description="검색어와 주문일을 조합해 주문 내역을 확인하세요. 날짜를 비우면 전체 기간입니다."
+          columns={orderSearchColumnOptions}
+          columnValue={searchBy}
+          description="검색어, 주문 상태와 주문일을 조합해 주문 내역을 확인하세요."
           filters={[
             {
+              label: "상태",
+              name: "status",
+              options: [
+                { label: "전체", value: "ALL" },
+                ...ORDER_STATUS_KINDS.map((value) => ({
+                  label: orderStatusLabel(value),
+                  value
+                }))
+              ],
+              value: status
+            },
+            {
               kind: "date",
+              group: "주문일",
               label: "시작일",
               max: toValue,
               name: "from",
@@ -72,6 +83,7 @@ export default async function OrdersPage({
             },
             {
               kind: "date",
+              group: "주문일",
               label: "종료일",
               min: fromValue,
               name: "to",
@@ -79,7 +91,7 @@ export default async function OrdersPage({
             }
           ]}
           pathname="/orders"
-          placeholder="주문번호, 거래처, 시약, 메모 검색"
+          placeholder="검색어 입력"
           title="주문 검색·기간"
           value={params?.q}
         />
@@ -88,7 +100,7 @@ export default async function OrdersPage({
             disabled={Boolean(dateError)}
             fallbackFileName="주문-내역.xlsx"
             label="현재 조건 엑셀"
-            query={{ report: "orders", q: params?.q, from, to }}
+            query={{ report: "orders", q: params?.q, searchBy, status, from, to }}
           />
         ) : null}
       </div>
@@ -99,6 +111,7 @@ export default async function OrdersPage({
               <th>주문번호</th>
               <th>거래처</th>
               <th>주문일</th>
+              <th>처리자</th>
               <th>품목</th>
               <th>메모</th>
               <th>첨부 이미지</th>
@@ -117,6 +130,7 @@ export default async function OrdersPage({
                   </span>
                 </td>
                 <td>{formatDate(order.orderDate)}</td>
+                <td>{order.processorName}</td>
                 <td>
                   <ItemQuantitySummary
                     dialogSubtitle={order.orderNo}
@@ -153,7 +167,7 @@ export default async function OrdersPage({
             ))}
           </tbody>
         </Table>
-        <Pagination page={data.page} pathname="/orders" preserve={{ q: params?.q, from, to }} total={data.total} totalPages={data.totalPages} />
+        <Pagination page={data.page} pathname="/orders" preserve={{ q: params?.q, searchBy, status, from, to }} total={data.total} totalPages={data.totalPages} />
       </Panel>
     </AppShell>
   );

@@ -2,23 +2,25 @@ import { requirePageRole } from "@/lib/auth";
 import { AppShell, Panel, StatusBadge, Table } from "../reagent-ui";
 import { SubmitButton } from "../submit-button";
 import { createUser, resetUserPassword, toggleUserActive } from "./actions";
-import { getUserRows, roleOptions } from "./user-data";
+import { getUserRows, roleOptions, userSearchColumnOptions } from "./user-data";
 import { RegistrationDialog } from "../registration-dialog";
 import { parsePage } from "@/lib/pagination"; import { Pagination } from "../pagination";
 import { TableSearch } from "../table-search";
 import { FlashMessage } from "../flash-message";
 import { getFlashMessage } from "@/lib/flash-message";
+import { normalizeTableSearchColumn } from "@/lib/table-search-filter";
+import { inclusiveDateRangeError } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
 
 export default async function UsersPage({
   searchParams
 }: {
-  searchParams?: Promise<{ page?: string; q?: string }>;
+  searchParams?: Promise<{ page?: string; q?: string; searchBy?: string; from?: string; to?: string }>;
 }) {
   await requirePageRole(["ADMIN"]);
 
-  const params=await searchParams; const [data, flash]=await Promise.all([getUserRows(parsePage(params?.page), params?.q?.trim()), getFlashMessage()]); const users=data.rows;
+  const params=await searchParams; const searchBy=normalizeTableSearchColumn(params?.searchBy, userSearchColumnOptions); const dateError=inclusiveDateRangeError(params?.from,params?.to); const from=dateError?"":params?.from?.trim()??""; const to=dateError?"":params?.to?.trim()??""; const [data, flash]=await Promise.all([getUserRows(parsePage(params?.page), params?.q?.trim(), searchBy, from, to), getFlashMessage()]); const users=data.rows;
 
   return (
     <AppShell
@@ -29,7 +31,11 @@ export default async function UsersPage({
       <FlashMessage value={flash} />
 
       <div className="page-toolbar"><RegistrationDialog title="사용자 등록" triggerLabel="사용자 등록"><form action={createUser} className="entry-form compact-entry-form"><label>아이디<input name="loginId" placeholder="예: order01" required /></label><label>이름<input name="name" placeholder="사용자 이름" required /></label><label>임시 비밀번호<input minLength={8} name="password" placeholder="8자 이상" required type="password" /></label><label>역할<select defaultValue="VIEWER" name="role" required>{roleOptions.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}</select></label><label>이메일<input name="email" placeholder="선택 입력" type="email" /></label><div className="form-actions"><SubmitButton className="primary-button" pendingLabel="등록 중...">등록</SubmitButton></div></form></RegistrationDialog></div>
-      <TableSearch pathname="/users" placeholder="아이디, 이름, 이메일 검색" value={params?.q} />
+      {dateError ? <div className="page-alert" role="alert">{dateError}</div> : null}
+      <TableSearch columns={userSearchColumnOptions} columnValue={searchBy} filters={[
+        { kind: "date", group: "등록일", label: "시작일", max: params?.to, name: "from", value: params?.from },
+        { kind: "date", group: "등록일", label: "종료일", min: params?.from, name: "to", value: params?.to }
+      ]} pathname="/users" placeholder="검색어 입력" value={params?.q} />
       <div>
         <Panel title="사용자 목록" note={`${users.length}명`}>
           <Table>
@@ -78,7 +84,7 @@ export default async function UsersPage({
             </tbody>
           </Table>
         </Panel>
-        <Pagination page={data.page} pathname="/users" preserve={{ q: params?.q }} total={data.total} totalPages={data.totalPages} />
+        <Pagination page={data.page} pathname="/users" preserve={{ q: params?.q, searchBy, from, to }} total={data.total} totalPages={data.totalPages} />
 
       </div>
     </AppShell>

@@ -64,6 +64,7 @@ describe("OrdersPage image attachment", () => {
         clientId: "client-1",
         clientName: "테스트 병원",
         clientManager: "김담당",
+        processorName: "주문 담당자",
         orderDate: "2026-07-21",
         items: "R-001 2",
         itemDetails: [{ code: "R-001", quantity: 2 }],
@@ -84,6 +85,8 @@ describe("OrdersPage image attachment", () => {
     const markup = renderToStaticMarkup(await OrdersPage({ searchParams: Promise.resolve({}) }));
 
     expect(markup).toContain("첨부 이미지");
+    expect(markup).toContain("처리자");
+    expect(markup).toContain("주문 담당자");
     expect(markup).toContain("order.png");
     expect(markup).toContain("2 KB");
     expect(markup).toContain('href="/api/orders/order-1/image"');
@@ -98,6 +101,7 @@ describe("OrdersPage image attachment", () => {
     const markup = renderToStaticMarkup(await OrdersPage({
       searchParams: Promise.resolve({
         q: "R-001",
+        status: "READY_TO_SHIP",
         from: "2026-07-01",
         to: "2026-07-21"
       })
@@ -106,12 +110,15 @@ describe("OrdersPage image attachment", () => {
     expect(mocks.getOrderRows).toHaveBeenCalledWith(
       1,
       "R-001",
+      "ALL",
       "2026-07-01",
-      "2026-07-21"
+      "2026-07-21",
+      "READY_TO_SHIP"
     );
     expect(markup).toContain("현재 조건 엑셀");
     expect(markup).toContain('&quot;report&quot;:&quot;orders&quot;');
     expect(markup).toContain('&quot;from&quot;:&quot;2026-07-01&quot;');
+    expect(markup).toContain('&quot;status&quot;:&quot;READY_TO_SHIP&quot;');
     expect(markup).toContain('data-disabled="false"');
   });
 
@@ -125,7 +132,7 @@ describe("OrdersPage image attachment", () => {
       })
     }));
 
-    expect(mocks.getOrderRows).toHaveBeenCalledWith(1, undefined, "", "");
+    expect(mocks.getOrderRows).toHaveBeenCalledWith(1, undefined, "ALL", "", "", undefined);
     expect(markup).toContain("종료일은 시작일과 같거나 이후여야 합니다.");
     expect(markup).toContain('data-disabled="true"');
   });

@@ -2,7 +2,7 @@ import { requireUser } from "@/lib/auth";
 import { AppShell, Panel, Table } from "../reagent-ui";
 import { SubmitButton } from "../submit-button";
 import { createClient, toggleClientActive } from "./actions";
-import { clientSourceLabel, getClientRows } from "./client-data";
+import { clientSearchColumnOptions, clientSourceLabel, getClientRows } from "./client-data";
 import { parsePage } from "@/lib/pagination";
 import { Pagination } from "../pagination";
 import { RegistrationDialog } from "../registration-dialog";
@@ -10,14 +10,16 @@ import { TableSearch } from "../table-search";
 import { FlashMessage } from "../flash-message";
 import { getFlashMessage } from "@/lib/flash-message";
 import { EditClientDialog } from "./edit-client-dialog";
+import { normalizeTableSearchColumn } from "@/lib/table-search-filter";
 
 export const dynamic = "force-dynamic";
 
-export default async function ClientsPage({ searchParams }: { searchParams?: Promise<{ page?: string; q?: string }> }) {
+export default async function ClientsPage({ searchParams }: { searchParams?: Promise<{ page?: string; q?: string; searchBy?: string }> }) {
   const params = await searchParams;
+  const searchBy = normalizeTableSearchColumn(params?.searchBy, clientSearchColumnOptions);
   const [user, data, flash] = await Promise.all([
     requireUser(),
-    getClientRows(parsePage(params?.page), params?.q?.trim()),
+    getClientRows(parsePage(params?.page), params?.q?.trim(), searchBy),
     getFlashMessage()
   ]);
   const clientRows = data.rows;
@@ -28,7 +30,7 @@ export default async function ClientsPage({ searchParams }: { searchParams?: Pro
       <FlashMessage value={flash} />
 
       <div className="table-filter-toolbar extended-filter-toolbar clients-toolbar">
-        <TableSearch pathname="/clients" placeholder="거래처명, 지역, 담당자, 납품과, 메모 검색" value={params?.q} />
+        <TableSearch columns={clientSearchColumnOptions} columnValue={searchBy} pathname="/clients" placeholder="검색어 입력" value={params?.q} />
         {canManage ? (
           <RegistrationDialog dialogClassName="client-create-dialog" title="거래처 등록" triggerLabel="거래처 등록">
             <form action={createClient} className="entry-form compact-entry-form">
@@ -98,7 +100,7 @@ export default async function ClientsPage({ searchParams }: { searchParams?: Pro
             </tbody>
           </Table>
         </Panel>
-        <Pagination page={data.page} pathname="/clients" preserve={{ q: params?.q }} total={data.total} totalPages={data.totalPages} />
+        <Pagination page={data.page} pathname="/clients" preserve={{ q: params?.q, searchBy }} total={data.total} totalPages={data.totalPages} />
       </div>
     </AppShell>
   );

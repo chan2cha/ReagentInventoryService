@@ -14,6 +14,12 @@ import {
 import { PAGE_SIZE, pageMeta, paginateRows, type PaginatedResult } from "@/lib/pagination";
 import type { ItemQuantity } from "../item-quantity-summary";
 import { buildOrderWhere } from "@/domain/export-filters";
+import { matchesTableSearchColumn } from "@/lib/table-search-filter";
+import {
+  orderStatusLabel,
+  type OrderStatusFilter,
+  type OrderStatusKind
+} from "@/domain/order-status";
 
 export type OrderRow = {
   id: string;
@@ -21,6 +27,7 @@ export type OrderRow = {
   clientId: string;
   clientName: string;
   clientManager: string;
+  processorName: string;
   orderDate: string;
   items: string;
   itemDetails: ItemQuantity[];
@@ -38,8 +45,10 @@ export type OrderRow = {
   source: "database" | "sample";
 };
 
-function sampleOrderRows(): OrderRow[] {
-  return orders.map((order) => {
+function sampleOrderRows(q = "", searchBy = "ALL", status?: OrderStatusFilter): OrderRow[] {
+  const statusLabel = status && status !== "ALL" ? orderStatusLabel(status) : undefined;
+
+  return orders.map<OrderRow>((order) => {
     const client = findClient(order.clientId);
 
     return {
@@ -48,6 +57,7 @@ function sampleOrderRows(): OrderRow[] {
       clientId: String(order.clientId),
       clientName: client?.name ?? "-",
       clientManager: client?.manager ?? "-",
+      processorName: "-",
       orderDate: order.orderDate,
       items: orderItemSummary(order),
       itemDetails: order.items.map((item) => ({ code: findAllergen(item.allergenId)?.code ?? "-", quantity: item.quantity })),
@@ -61,18 +71,22 @@ function sampleOrderRows(): OrderRow[] {
       canCancel: order.status === "접수" || order.status === "준비중",
       source: "sample"
     };
-  });
+  }).filter((order) => (
+    (!statusLabel || order.status === statusLabel) &&
+    matchesTableSearchColumn(q, searchBy, {
+      orderNo: order.orderNo,
+      clientName: order.clientName,
+      clientManager: order.clientManager,
+      processor: order.processorName,
+      allergenName: order.editableItems.map((item) => findAllergen(Number(item.allergenId))?.name ?? "").join(" "),
+      allergenCode: order.items,
+      memo: order.memo
+    })
+  ));
 }
 
-function mapOrderStatus(status: "RECEIVED" | "READY_TO_SHIP" | "SHIPPED" | "CANCELLED"): OrderStatus {
-  const map = {
-    RECEIVED: "접수",
-    READY_TO_SHIP: "준비중",
-    SHIPPED: "출고완료",
-    CANCELLED: "취소"
-  } satisfies Record<typeof status, OrderStatus>;
-
-  return map[status];
+function mapOrderStatus(status: OrderStatusKind): OrderStatus {
+  return orderStatusLabel(status);
 }
 
 function mapOrderOrigin(origin: "MANUAL" | "SHORTAGE_REORDER"): OrderOriginLabel {
@@ -82,12 +96,14 @@ function mapOrderOrigin(origin: "MANUAL" | "SHORTAGE_REORDER"): OrderOriginLabel
 export async function getOrderRows(
   page: number,
   q = "",
+  searchBy = "ALL",
   from = "",
-  to = ""
+  to = "",
+  status?: OrderStatusFilter
 ): Promise<PaginatedResult<OrderRow>> {
   try {
     const where = {
-      ...buildOrderWhere({ q, from, to }),
+      ...buildOrderWhere({ q, searchBy, from, to, status }),
       origin: "MANUAL"
     } satisfies Prisma.OrderWhereInput;
     const requestedSkip = (Math.max(1, page) - 1) * PAGE_SIZE;
@@ -95,6 +111,11 @@ export async function getOrderRows(
       where,
       include: {
         client: true,
+        creator: {
+          select: {
+            name: true
+          }
+        },
         items: {
           include: {
             allergen: true
@@ -129,6 +150,7 @@ export async function getOrderRows(
       clientId: order.clientId,
       clientName: order.client.name,
       clientManager: order.client.managerName ?? "-",
+      processorName: order.creator.name,
       orderDate: koreaDateKey(order.createdAt),
       items: order.items
         .map((item) => `${item.allergen.code} ${item.quantity}`)
@@ -145,7 +167,7 @@ export async function getOrderRows(
       source: "database"
     })) };
   } catch (error) {
-    return handleDataSourceError("orders", error, () => paginateRows(sampleOrderRows(), page));
+    return handleDataSourceError("orders", error, () => paginateRows(sampleOrderRows(q, searchBy, status), page));
   }
 }
 
