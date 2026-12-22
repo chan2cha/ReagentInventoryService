@@ -44,6 +44,7 @@ enum ReplacementStatus {
   CONFIRMED
   COMPLETED
   EXCLUDED
+  CANCELLED
 }
 
 enum ReplacementOrigin {
@@ -55,6 +56,7 @@ enum ReturnDisposition {
   COLLECTED_DISPOSED
   CLIENT_DISPOSED
   NOT_COLLECTED
+  COLLECTED_PENDING_DISPOSAL
 }
 
 enum ReceivingOrigin {
@@ -265,7 +267,9 @@ model Shipment {
   fulfillmentStatus ShipmentFulfillmentStatus @default(NORMAL)
   purpose          ShipmentPurpose           @default(ORDER)
   shippedBy        String
+  /// Time when the shipment was recorded in the system.
   shippedAt        DateTime                  @default(now())
+  shipmentDate     DateTime                  @default(dbgenerated("((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul'::text))::date")) @db.Date
   memo             String?
   order            Order                     @relation(fields: [orderId], references: [id])
   shipper          User                      @relation("ShipmentShippedBy", fields: [shippedBy], references: [id])
@@ -275,6 +279,7 @@ model Shipment {
 
   @@index([orderId])
   @@index([shippedAt])
+  @@index([shipmentDate])
 }
 
 model ShipmentItem {
@@ -284,9 +289,11 @@ model ShipmentItem {
   allergenId   String
   warehouse    String       @default("FINISHED_GOODS")
   quantity     Int
+  replacementReservedQuantity Int @default(0)
+  expiryReviewedQuantity Int @default(0)
   shipment     Shipment     @relation(fields: [shipmentId], references: [id])
   reagentLot   ReagentLot   @relation(fields: [reagentLotId], references: [id])
-  replacement  Replacement? @relation("OriginalShipmentItem")
+  replacements Replacement[] @relation("OriginalShipmentItem")
 
   @@index([shipmentId])
   @@index([reagentLotId])
@@ -304,13 +311,18 @@ model ReplacementPolicy {
 model Replacement {
   id                     String             @id @default(cuid())
   replacementNo          String             @unique
-  originalShipmentItemId String             @unique
+  originalShipmentItemId String
   confirmedQuantity      Int
   origin                 ReplacementOrigin  @default(EXPIRY)
   reason                 String?
   status                 ReplacementStatus  @default(CONFIRMED)
   returnDisposition      ReturnDisposition?
+  returnProcessedAt      DateTime?          @db.Date
+  returnNote             String?
+  cancellationReason     String?
+  cancelledAt            DateTime?
   exclusionReason        String?
+  legacyFullExclusion    Boolean            @default(false)
   replacementShipmentId  String?            @unique
   createdBy              String
   completedBy            String?
@@ -323,6 +335,7 @@ model Replacement {
   completer              User?              @relation("ReplacementCompletedBy", fields: [completedBy], references: [id])
 
   @@index([status, createdAt])
+  @@index([originalShipmentItemId])
   @@index([createdBy])
   @@index([completedBy])
 }

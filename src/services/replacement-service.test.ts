@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   runSerializableTransaction: vi.fn(),
   shipmentItemFindUnique: vi.fn(),
+  shipmentItemUpdate: vi.fn(),
+  warehouseFindMany: vi.fn(),
   replacementFindUnique: vi.fn(),
   replacementFindFirst: vi.fn(),
   replacementCreate: vi.fn(),
@@ -33,7 +35,7 @@ describe("registerDefectReplacement", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.runSerializableTransaction.mockImplementation(async (_db, callback) => callback({
-      shipmentItem: { findUnique: mocks.shipmentItemFindUnique },
+      shipmentItem: { findUnique: mocks.shipmentItemFindUnique, update: mocks.shipmentItemUpdate },
       replacement: {
         findUnique: mocks.replacementFindUnique,
         findFirst: mocks.replacementFindFirst,
@@ -47,7 +49,7 @@ describe("registerDefectReplacement", () => {
       id: "shipment-item-1",
       quantity: 3,
       shipment: { status: "SHIPPED", purpose: "ORDER" },
-      replacement: null
+      replacementReservedQuantity: 0, expiryReviewedQuantity: 0, replacements: []
     });
     mocks.replacementFindFirst.mockResolvedValue(null);
     mocks.replacementCreate.mockResolvedValue({ id: "replacement-1" });
@@ -101,7 +103,7 @@ describe("product-defect replacement management", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.runSerializableTransaction.mockImplementation(async (_db, callback) => callback({
-      shipmentItem: { findUnique: mocks.shipmentItemFindUnique },
+      shipmentItem: { findUnique: mocks.shipmentItemFindUnique, update: mocks.shipmentItemUpdate },
       replacement: {
         findUnique: mocks.replacementFindUnique,
         update: mocks.replacementUpdate,
@@ -114,13 +116,14 @@ describe("product-defect replacement management", () => {
       replacementNo: "REP-20260723-001",
       origin: "PRODUCT_DEFECT",
       status: "CONFIRMED",
+      originalShipmentItemId: "shipment-item-1", confirmedQuantity: 2,
       replacementShipmentId: null
     });
     mocks.shipmentItemFindUnique.mockResolvedValue({
       id: "shipment-item-2",
       quantity: 5,
       shipment: { status: "SHIPPED", purpose: "ORDER" },
-      replacement: null
+      replacementReservedQuantity: 0, expiryReviewedQuantity: 0, replacements: []
     });
     mocks.replacementUpdate.mockResolvedValue({ id: "replacement-1" });
     mocks.replacementDelete.mockResolvedValue({ id: "replacement-1" });
@@ -151,6 +154,15 @@ describe("product-defect replacement management", () => {
     }) });
   });
 
+  it("keeps pending defect management restricted while permitting expiry quantity correction", async () => {
+    await expect(updateDefectReplacement({} as never, { replacementId: "replacement-1", shipmentItemId: "shipment-item-2", quantity: 2, reason: "하자", actorId: "manager", allowDefect: false })).rejects.toThrow("FORBIDDEN");
+    expect(mocks.shipmentItemUpdate).not.toHaveBeenCalled();
+    mocks.replacementFindUnique.mockResolvedValue({ id: "replacement-1", replacementNo: "REP-001", origin: "EXPIRY", status: "CONFIRMED", originalShipmentItemId: "shipment-item-2", confirmedQuantity: 2, replacementShipmentId: null });
+    mocks.shipmentItemFindUnique.mockResolvedValue({ id: "shipment-item-2", quantity: 5, replacementReservedQuantity: 2, expiryReviewedQuantity: 2, shipment: { status: "SHIPPED", purpose: "ORDER" }, replacements: [] });
+    await updateDefectReplacement({} as never, { replacementId: "replacement-1", shipmentItemId: "shipment-item-2", quantity: 3, reason: "", actorId: "manager", allowDefect: false });
+    expect(mocks.replacementUpdate).toHaveBeenCalledWith({ where: { id: "replacement-1" }, data: expect.objectContaining({ confirmedQuantity: 3 }) });
+  });
+
   it("deletes a confirmed defect replacement and records the reason", async () => {
     await deleteDefectReplacement({} as never, {
       replacementId: "replacement-1",
@@ -158,9 +170,9 @@ describe("product-defect replacement management", () => {
       actorId: "admin-1"
     });
 
-    expect(mocks.replacementDelete).toHaveBeenCalledWith({ where: { id: "replacement-1" } });
+    expect(mocks.replacementUpdate).toHaveBeenCalledWith({ where: { id: "replacement-1" }, data: expect.objectContaining({ status: "CANCELLED", cancellationReason: "중복 등록" }) });
     expect(mocks.auditLogCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
-      action: "REPLACEMENT_DELETE",
+      action: "REPLACEMENT_CANCEL",
       description: expect.stringContaining("중복 등록")
     }) });
   });
@@ -201,6 +213,7 @@ describe("completeReplacement product-defect expiration policy", () => {
         update: mocks.replacementUpdate
       },
       replacementPolicy: { findUniqueOrThrow: mocks.replacementPolicyFindUniqueOrThrow },
+      warehouse: { findMany: mocks.warehouseFindMany },
       warehouseStock: {
         findMany: mocks.warehouseStockFindMany,
         updateMany: mocks.warehouseStockUpdateMany
@@ -218,16 +231,17 @@ describe("completeReplacement product-defect expiration policy", () => {
       confirmedQuantity: 2,
       originalShipmentItem: {
         allergenId: "allergen-1",
-        shipment: { orderId: "order-1" },
+        shipment: { orderId: "order-1", status: "SHIPPED", purpose: "ORDER", shipmentDate: new Date("2026-09-08") },
         reagentLot: { allergen: { id: "allergen-1" } }
       }
     });
     mocks.warehouseStockFindMany.mockResolvedValue([{
-      reagentLotId: "lot-expired",
+      reagentLotId: "lot-valid", warehouse: "FINISHED_GOODS",
       quantity: 2,
-      reagentLot: { expirationDate: new Date("2020-01-01T00:00:00.000Z"), lotNo: "LOT-OLD" }
+      reagentLot: { expirationDate: new Date("2026-09-10T00:00:00.000Z"), lotNo: "LOT-VALID" }
     }]);
     mocks.warehouseStockUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.warehouseFindMany.mockResolvedValue([{ code: "FINISHED_GOODS" }]);
     mocks.shipmentCreate.mockResolvedValue({ id: "replacement-shipment-1" });
     mocks.shipmentItemCreateMany.mockResolvedValue({ count: 1 });
     mocks.stockMovementCreateMany.mockResolvedValue({ count: 1 });
@@ -235,7 +249,7 @@ describe("completeReplacement product-defect expiration policy", () => {
     mocks.auditLogCreate.mockResolvedValue({});
   });
 
-  it("ships product-defect replacements from available stock without an expiration-date filter", async () => {
+  it("ships product-defect replacements with the actual shipment date as the minimum expiry", async () => {
     await completeReplacement({} as never, {
       replacementId: "replacement-1",
       disposition: "NOT_COLLECTED",
@@ -250,8 +264,8 @@ describe("completeReplacement product-defect expiration policy", () => {
       allergenId: "allergen-1",
       isActive: true
     }));
-    expect(findLotFilter).not.toHaveProperty("expirationDate");
-    expect(updateLotFilter).not.toHaveProperty("expirationDate");
+    expect(findLotFilter.expirationDate).toEqual({ gte: new Date("2026-09-09") });
+    expect(updateLotFilter.expirationDate).toEqual({ gte: new Date("2026-09-09") });
     expect(mocks.replacementUpdate).toHaveBeenCalledWith({
       where: { id: "replacement-1" },
       data: expect.objectContaining({ status: "COMPLETED" })

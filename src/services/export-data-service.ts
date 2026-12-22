@@ -209,7 +209,7 @@ function assertWithinExportLimit(dataset: ExportDataset, rowCount: number) {
 function shipmentReferenceIds(movements: MovementExportRecord[]) {
   return Array.from(new Set(movements.flatMap((movement) => {
     if (
-      (movement.refType === "SHIPMENT" || movement.refType === "SHIPMENT_CANCEL") &&
+      (movement.refType === "SHIPMENT" || movement.refType === "SHIPMENT_CANCEL" || movement.refType === "SHIPMENT_CORRECTION") &&
       movement.refId
     ) {
       return [movement.refId];
@@ -292,9 +292,14 @@ export async function listMovementExportRows(
       })
     : [];
   const shipmentById = new Map(shipments.map((shipment) => [shipment.id, shipment]));
+  const replacementIds = [...new Set(movements.flatMap((movement) => movement.refType === "REPLACEMENT" && movement.refId ? [movement.refId] : []))];
+  const replacements = replacementIds.length ? await db.replacement.findMany({
+    where: { id: { in: replacementIds } }, select: { id: true, originalShipmentItem: { select: { shipment: { select: { order: { select: { orderNo: true, client: { select: { name: true } } } } } } } } }
+  }) : [];
+  const replacementById = new Map(replacements.map((row) => [row.id, row.originalShipmentItem.shipment]));
 
   return movements.map((movement) => {
-    const shipment = movement.refId ? shipmentById.get(movement.refId) : undefined;
+    const shipment = movement.refId ? (movement.refType === "REPLACEMENT" ? replacementById.get(movement.refId) : shipmentById.get(movement.refId)) : undefined;
 
     return {
       createdAt: movement.createdAt,

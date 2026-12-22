@@ -14,15 +14,17 @@ type ManualReplacementCandidate = {
   allergenName: string;
   lotNo: string;
   shippedQuantity: number;
+  remainingQuantity?: number;
   processorName: string;
 };
 
 export function DefectReplacementDialog({ candidates }: { candidates: readonly ManualReplacementCandidate[] }) {
   const [shipmentItemId, setShipmentItemId] = useState("");
+  const selected = candidates.find((item) => item.id === shipmentItemId);
   const options = useMemo<SearchableSelectOption[]>(() => candidates.map((item) => ({
     id: item.id,
     label: `${item.allergenCode} · ${item.allergenName}`,
-    description: `${item.clientName} · ${item.orderNo} · ${item.lotNo} · 출고 ${item.shippedQuantity}개 · 처리자 ${item.processorName}`,
+    description: `${item.clientName} · ${item.orderNo} · ${item.lotNo} · 출고 ${item.shippedQuantity}개 · 교환 가능 ${item.remainingQuantity ?? item.shippedQuantity}개 · 처리자 ${item.processorName}`,
     keywords: [item.clientName, item.orderNo, item.allergenCode, item.allergenName, item.lotNo, item.processorName]
   })), [candidates]);
 
@@ -46,7 +48,7 @@ export function DefectReplacementDialog({ candidates }: { candidates: readonly M
           required
           value={shipmentItemId}
         />
-        <label><span>교환 수량</span><input min={1} name="quantity" placeholder="수량" required type="number" /></label>
+        <label><span>교환 수량</span><input min={1} max={selected?.remainingQuantity ?? selected?.shippedQuantity} name="quantity" placeholder="수량" required type="number" /></label>
         <label className="wide"><span>제품 하자 사유</span><textarea maxLength={500} name="reason" placeholder="예: 포장 파손, 이물 확인, 외관 불량" required /></label>
         <div className="form-actions wide">
           <button className="secondary-button" data-dialog-close type="button">취소</button>

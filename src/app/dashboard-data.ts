@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { handleDataSourceError } from "@/lib/data-source";
 import { addDateOnlyDays, dateOnlyUtc, daysUntilDateOnly, koreaDateKey, koreaDayRange } from "@/lib/date";
 import { pendingShipmentOrderWhere } from "@/domain/pending-shipment";
-import { getReplacementPolicy } from "@/services/replacement-service";
+import { getReplacementPolicy, replacementCandidateWhere } from "@/services/replacement-service";
 import {
   dashboard,
   findAllergen,
@@ -175,7 +175,7 @@ export async function getDashboardData(): Promise<DashboardData> {
       }),
       prisma.shipment.count({
         where: {
-          shippedAt: today
+          shipmentDate: expiringFrom
         }
       }),
       prisma.warehouseStock.count({
@@ -222,11 +222,7 @@ export async function getDashboardData(): Promise<DashboardData> {
         take: 5
       }),
       prisma.shipmentItem.count({
-        where: {
-          shipment: { status: "SHIPPED", purpose: "ORDER" },
-          reagentLot: { expirationDate: { lte: replacementThreshold } },
-          replacement: { is: null }
-        }
+        where: replacementCandidateWhere(prisma, replacementThreshold)
       }),
       prisma.replacement.count({ where: { status: "CONFIRMED" } }),
       prisma.replacement.count({ where: { status: "COMPLETED" } })

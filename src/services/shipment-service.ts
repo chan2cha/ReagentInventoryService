@@ -1,9 +1,12 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { OrderImageUpload } from "../domain/order-image";
-import { addDateOnlyDays, dateOnlyUtc, koreaDateKey } from "../lib/date";
+import { addDateOnlyDays, dateOnlyUtc, inclusiveDateRange, koreaDateKey } from "../lib/date";
 import { RetryableTransactionError, runSerializableTransaction } from "../lib/transaction";
 import { isOrderNumberConflict, nextOrderNo } from "./order-create-service";
 import { applyOrderImageMutation } from "./order-service";
+import type { ShipmentCorrectionInput } from "../domain/shipment-correction";
+import { correctShipmentItems } from "./shipment-correction-service";
+import { AUTOMATIC_SHIPMENT_DESCRIPTION, MANUAL_SHIPMENT_DESCRIPTION, shipmentMemoText } from "../domain/shipment-memo";
 
 type RequestedItem = {
   allergenId: string;
@@ -24,15 +27,31 @@ export type ShipmentAllocationInput = {
   lotId: string;
   warehouse: string;
   quantity: number;
+  orderItemId?: string;
 };
+
+function parseShipmentDate(dateKey: string, todayKey: string) {
+  let date: Date | undefined;
+  try {
+    date = inclusiveDateRange({ from: dateKey })?.gte;
+  } catch {
+    throw new Error("SHIPMENT_DATE_INVALID");
+  }
+  if (!date) throw new Error("SHIPMENT_DATE_INVALID");
+  if (date > dateOnlyUtc(todayKey)) throw new Error("SHIPMENT_DATE_FUTURE");
+  return date;
+}
 
 export async function updateShipmentMemo(
   db: PrismaClient,
   shipmentId: string,
   actorId: string,
   memo: string | null,
-  image?: OrderImageUpload | null
+  image?: OrderImageUpload | null,
+  shipmentDateKey?: string,
+  correction?: ShipmentCorrectionInput
 ) {
+  const savedMemo = memo?.trim() ? memo : null;
   return runSerializableTransaction(db, async (tx) => {
     const shipment = await tx.shipment.findUnique({
       where: { id: shipmentId },
@@ -42,10 +61,35 @@ export async function updateShipmentMemo(
     if (!shipment) throw new Error("SHIPMENT_NOT_FOUND");
     if (shipment.purpose !== "ORDER") throw new Error("SHIPMENT_NOT_EDITABLE");
     if (shipment.status === "CANCELLED") throw new Error("SHIPMENT_ALREADY_CANCELLED");
+    if (savedMemo && savedMemo.length > 500 && savedMemo !== shipment.memo) throw new Error("SHIPMENT_MEMO_TOO_LONG");
+
+    const shipmentDate = shipmentDateKey === undefined
+      ? shipment.shipmentDate
+      : parseShipmentDate(shipmentDateKey, koreaDateKey());
+    const dateChanged = shipmentDate.getTime() !== shipment.shipmentDate.getTime();
+
+    const itemsChanged = correction
+      ? await correctShipmentItems(tx, shipmentId, actorId, shipmentDate, savedMemo, correction)
+      : false;
+
+    if (dateChanged && !itemsChanged) {
+      const dayAfterShipment = addDateOnlyDays(shipmentDate.toISOString().slice(0, 10), 1);
+      const invalidItem = await tx.shipmentItem.findFirst({
+        where: {
+          shipmentId: shipment.id,
+          reagentLot: { is: { OR: [
+            { receivedDate: { gte: dayAfterShipment } },
+            { expirationDate: { lt: shipmentDate } }
+          ] } }
+        },
+        select: { reagentLot: { select: { lotNo: true } } }
+      });
+      if (invalidItem) throw new Error(`SHIPMENT_DATE_LOT_INVALID:${invalidItem.reagentLot.lotNo}`);
+    }
 
     const claim = await tx.shipment.updateMany({
       where: { id: shipment.id, status: "SHIPPED", purpose: "ORDER" },
-      data: { memo }
+      data: { memo: savedMemo, ...(dateChanged ? { shipmentDate } : {}) }
     });
     if (claim.count !== 1) throw new RetryableTransactionError();
 
@@ -59,7 +103,9 @@ export async function updateShipmentMemo(
         action: "SHIPMENT_UPDATE",
         entityType: "SHIPMENT",
         entityId: shipment.id,
-        description: `${shipment.order.orderNo} 출고 메모 수정`,
+        description: dateChanged
+          ? `${shipment.order.orderNo} 출고 정보 수정 · 실제 출고일 ${shipment.shipmentDate.toISOString().slice(0, 10)} → ${shipmentDate.toISOString().slice(0, 10)}`
+          : `${shipment.order.orderNo} ${itemsChanged ? "출고 정보 수정" : "출고 메모 수정"}`,
         actorId
       }
     });
@@ -91,7 +137,8 @@ export async function processShipment(
   actorId: string,
   now?: Date,
   selectedAllocations?: ShipmentAllocationInput[],
-  shipmentMemo?: string
+  shipmentMemo?: string,
+  shipmentDateKey?: string
 ) {
   const normalizedShipmentMemo = shipmentMemo?.trim();
 
@@ -100,12 +147,10 @@ export async function processShipment(
   }
 
   return runSerializableTransaction(db, async (tx) => {
-    // Keep an injected date stable in tests, but refresh the production clock for
-    // every serializable retry so a retry crossing Korean midnight cannot use an
-    // already-expired LOT.
-    const todayKey = koreaDateKey(now ?? new Date());
-    const today = dateOnlyUtc(todayKey);
-    const tomorrow = addDateOnlyDays(todayKey, 1);
+    const registeredAt = now ?? new Date();
+    const todayKey = koreaDateKey(registeredAt);
+    const shipmentDate = parseShipmentDate(shipmentDateKey ?? todayKey, todayKey);
+    const dayAfterShipment = addDateOnlyDays(shipmentDate.toISOString().slice(0, 10), 1);
 
     const order = await tx.order.findUnique({
       where: {
@@ -186,6 +231,7 @@ export async function processShipment(
     const activeWarehouseSet = new Set(activeWarehouseCodes);
 
     if (selectedAllocations) {
+      const allergenByOrderItem = new Map(order.items.map((item) => [item.id, item.allergenId]));
       const normalized = new Map<string, ShipmentAllocationInput>();
       for (const allocation of selectedAllocations) {
         if (
@@ -199,10 +245,12 @@ export async function processShipment(
         }
         const key = allocationKey(allocation.lotId, allocation.warehouse);
         const current = normalized.get(key);
+        if (current && current.orderItemId !== allocation.orderItemId) throw new Error("INVALID_ALLOCATION");
         normalized.set(key, {
           lotId: allocation.lotId,
           warehouse: allocation.warehouse,
-          quantity: (current?.quantity ?? 0) + allocation.quantity
+          quantity: (current?.quantity ?? 0) + allocation.quantity,
+          orderItemId: allocation.orderItemId
         });
       }
 
@@ -216,8 +264,8 @@ export async function processShipment(
           warehouse: { in: activeWarehouseCodes },
           reagentLot: {
             is: {
-              expirationDate: { gte: today },
-              receivedDate: { lt: tomorrow },
+              expirationDate: { gte: shipmentDate },
+              receivedDate: { lt: dayAfterShipment },
               isActive: true
             }
           }
@@ -236,7 +284,10 @@ export async function processShipment(
 
       for (const [key, selected] of normalized) {
         const lot = stockByKey.get(key);
-        if (!lot || !requestedByAllergen.has(lot.allergenId)) {
+        if (
+          !lot || !requestedByAllergen.has(lot.allergenId)
+          || (selected.orderItemId !== undefined && allergenByOrderItem.get(selected.orderItemId) !== lot.allergenId)
+        ) {
           throw new Error("INVALID_ALLOCATION");
         }
         allocatedByAllergen.set(
@@ -278,8 +329,8 @@ export async function processShipment(
             reagentLot: {
               is: {
                 allergenId: item.allergenId,
-                expirationDate: { gte: today },
-                receivedDate: { lt: tomorrow },
+                expirationDate: { gte: shipmentDate },
+                receivedDate: { lt: dayAfterShipment },
                 isActive: true
               }
             }
@@ -349,8 +400,8 @@ export async function processShipment(
           AND stock.warehouse = requested.warehouse
           AND stock.quantity >= requested.quantity
           AND lot."isActive" = true
-          AND lot."expirationDate" >= ${today}
-          AND lot."receivedDate" < ${tomorrow}
+          AND lot."expirationDate" >= ${shipmentDate}
+          AND lot."receivedDate" < ${dayAfterShipment}
           AND warehouse_master."isActive" = true
         RETURNING stock."reagentLotId", stock.warehouse
       )
@@ -362,17 +413,17 @@ export async function processShipment(
     }
 
     const allocationDescription = selectedAllocations
-      ? "수동 LOT 배정 출고"
-      : "유통기한 빠른 순 자동 출고";
-    const savedShipmentMemo = normalizedShipmentMemo
-      ? `${allocationDescription} / 메모: ${normalizedShipmentMemo}`
-      : allocationDescription;
+      ? MANUAL_SHIPMENT_DESCRIPTION
+      : AUTOMATIC_SHIPMENT_DESCRIPTION;
+    const savedShipmentMemo = normalizedShipmentMemo || null;
     const shipment = await tx.shipment.create({
       data: {
         orderId: order.id,
         status: "SHIPPED",
         fulfillmentStatus: shortages.length > 0 ? "PARTIAL" : "NORMAL",
         shippedBy: actorId,
+        shippedAt: registeredAt,
+        shipmentDate,
         memo: savedShipmentMemo
       }
     });
@@ -447,7 +498,7 @@ export async function processShipment(
         action: "SHIPMENT_CREATE",
         entityType: "SHIPMENT",
         entityId: shipment.id,
-        description: `${order.orderNo} 출고 처리 · ${savedShipmentMemo}`,
+        description: `${order.orderNo} 출고 처리 · 실제 출고일 ${shipmentDate.toISOString().slice(0, 10)} · ${allocationDescription}${savedShipmentMemo ? ` / 메모: ${savedShipmentMemo}` : ""}`,
         actorId
       }
     });
@@ -471,7 +522,7 @@ export async function reverseShipment(
         id: shipmentId
       },
       include: {
-        items: true,
+        items: { include: { replacements: { where: { status: { in: ["CONFIRMED", "COMPLETED"] } }, select: { id: true } } } },
         order: true,
         shortageReorder: {
           select: {
@@ -494,12 +545,15 @@ export async function reverseShipment(
       throw new Error("SHIPMENT_ALREADY_CANCELLED");
     }
 
+    if (shipment.items.some((item) => (item.replacements?.length ?? 0) > 0)) throw new Error("SHIPMENT_REPLACEMENT_LINKED");
+
     if (shipment.shortageReorder?.status === "SHIPPED") {
       throw new Error("SHORTAGE_REORDER_ALREADY_SHIPPED");
     }
 
-    const memo = shipment.memo
-      ? `${shipment.memo} / 출고 취소: ${reason}`
+    const previousMemo = shipmentMemoText(shipment.memo);
+    const memo = previousMemo
+      ? `${previousMemo} / 출고 취소: ${reason}`
       : `출고 취소: ${reason}`;
     const claim = await tx.shipment.updateMany({
       where: {

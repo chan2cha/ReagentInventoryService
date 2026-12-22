@@ -6,10 +6,13 @@ import { SubmitButton } from "../submit-button";
 import { cancelShipment, updateShipment } from "./actions";
 import type { ShipmentHistoryRow } from "./shipment-data";
 import { OrderImageInput } from "../orders/new/order-image-input";
+import { useState } from "react";
+import { ShipmentCorrectionEditor } from "./shipment-correction-editor";
 
-export function ShipmentManagementDialog({ shipment }: { shipment: ShipmentHistoryRow }) {
+export function ShipmentManagementDialog({ shipment, today }: { shipment: ShipmentHistoryRow; today: string }) {
+  const [shipmentDate, setShipmentDate] = useState(shipment.shipmentDate);
   return <DialogFrame
-    className="shipment-management-dialog"
+    className={`shipment-management-dialog${shipment.correctionData ? " shipment-correction-dialog" : ""}`}
     eyebrow="SHIPMENT MANAGEMENT"
     showPlus={false}
     subtitle={<span>{shipment.orderNo} · {shipment.clientName}</span>}
@@ -20,15 +23,25 @@ export function ShipmentManagementDialog({ shipment }: { shipment: ShipmentHisto
     <div className="management-dialog-body">
       <form action={updateShipment} className="entry-form compact-entry-form">
         <input name="shipmentId" type="hidden" value={shipment.id} />
+        <label>
+          <span>실제 출고일</span>
+          <input value={shipmentDate} onChange={(event) => setShipmentDate(event.target.value)} max={today} name="shipmentDate" required type="date" />
+        </label>
         <div className="management-readonly-field">
+          <strong>전산 등록일시</strong>
+          <span>{shipment.registeredAt}</span>
+        </div>
+        {shipment.correctionData ? (
+          <ShipmentCorrectionEditor key={shipment.correctionData.snapshot} data={shipment.correctionData} shipmentDate={shipmentDate} />
+        ) : <div className="management-readonly-field">
           <strong>출고 품목</strong>
           <ItemQuantitySummary
             dialogSubtitle={shipment.orderNo}
             items={shipment.itemDetails}
             summarizeAt={8}
           />
-          <small>재고 이력과 연결된 품목·수량은 수정할 수 없습니다.</small>
-        </div>
+          <small>{shipment.correctionBlockedReason ?? "원주문과 출고 품목을 확인한 후 정정할 수 있습니다."}</small>
+        </div>}
         <OrderImageInput
           existingImage={shipment.orderImage ? {
             ...shipment.orderImage,
@@ -39,7 +52,7 @@ export function ShipmentManagementDialog({ shipment }: { shipment: ShipmentHisto
         <label><span>출고 메모</span><textarea defaultValue={shipment.editableMemo} maxLength={500} name="memo" rows={4} /></label>
         <div className="form-actions">
           <button className="secondary-button" data-dialog-close type="button">닫기</button>
-          <SubmitButton className="primary-button" pendingLabel="저장 중...">수정 저장</SubmitButton>
+          <SubmitButton className="primary-button" pendingLabel="저장 중..." confirmMessage={shipment.correctionData ? "출고 정보를 저장하시겠습니까? 품목 변경 시 재고와 부족분 재주문이 함께 정정됩니다." : undefined}>수정 저장</SubmitButton>
         </div>
       </form>
       {shipment.canCancel ? <form action={cancelShipment} className="management-delete-form">

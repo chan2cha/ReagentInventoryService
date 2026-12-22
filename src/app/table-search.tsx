@@ -1,10 +1,11 @@
-import { CalendarDays, RotateCcw, Search } from "lucide-react";
+import { CalendarDays, RotateCcw } from "lucide-react";
 import type { Route } from "next";
 import Form from "next/form";
 import type { CSSProperties } from "react";
 import type { TableSearchColumnOption } from "@/lib/table-search-filter";
 import { TableSearchResetLink } from "./table-search-reset-link";
 import { TableSearchSubmit } from "./table-search-submit";
+import { TableSearchQueryFields, type TableSearchQueryOptions } from "./table-search-query-fields";
 
 type TableSearchOption = {
   label: string;
@@ -42,6 +43,7 @@ type TableSearchProps = {
   pathname: Route;
   placeholder: string;
   preserve?: Record<string, string | undefined>;
+  queryOptions?: TableSearchQueryOptions;
   title?: string;
   value?: string;
 };
@@ -68,6 +70,7 @@ export function TableSearch({
   pathname,
   placeholder,
   preserve = {},
+  queryOptions,
   title = "목록 검색",
   value
 }: TableSearchProps) {
@@ -128,31 +131,16 @@ export function TableSearch({
 
       <div className="table-search-controls">
         <div className="table-search-primary-controls">
-          {columns.length > 0 ? (
-            <label className="table-search-field table-search-secondary table-search-column">
-              <span className={isExpanded ? "table-search-label" : "visually-hidden"}>검색 구분</span>
-              <select aria-label={isExpanded ? undefined : "검색 구분"} defaultValue={selectedColumn} name={columnName}>
-                {columns.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-
-          <label className="table-search-field table-search-query">
-            {isExpanded ? <span className="table-search-label">검색어</span> : null}
-            <span className="table-search-input">
-              <Search aria-hidden="true" size={17} />
-              <input
-                aria-label={isExpanded ? undefined : placeholder}
-                defaultValue={query}
-                maxLength={200}
-                name={paramName}
-                placeholder={placeholder}
-                type="search"
-              />
-            </span>
-          </label>
+          <TableSearchQueryFields
+            columnName={columnName}
+            columns={columns}
+            expanded={isExpanded}
+            initialColumn={selectedColumn}
+            initialQuery={query}
+            paramName={paramName}
+            placeholder={placeholder}
+            queryOptions={queryOptions}
+          />
 
           {!isExpanded && hasFilters ? (
             <TableSearchResetLink className="table-search-reset" href={resetHref as never}>

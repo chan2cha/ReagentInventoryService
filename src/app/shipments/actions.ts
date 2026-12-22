@@ -10,6 +10,8 @@ import { requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { processShipment, reverseShipment, updateShipmentMemo, type ShipmentAllocationInput } from "@/services/shipment-service";
 import { parseOrderImageUploads } from "@/domain/order-image";
+import { ALL_SHIPMENT_WAREHOUSES } from "@/domain/warehouse";
+import type { ShipmentCorrectionInput } from "@/domain/shipment-correction";
 
 async function fail(message: string): Promise<never> {
   return redirectWithFlash("/shipments", "error", message);
@@ -42,9 +44,9 @@ export async function shipOrder(formData: FormData) {
 export async function updateShipment(formData: FormData) {
   const shipmentId = formString(formData, "shipmentId");
   const memo = formString(formData, "memo");
+  const shipmentDate = formData.has("shipmentDate") ? formString(formData, "shipmentDate") : undefined;
 
   if (!shipmentId) await fail("수정할 출고 건을 찾을 수 없습니다.");
-  if (memo.length > 500) await fail("출고 메모는 500자 이하로 입력하세요.");
 
   try {
     const user = await requireRole(["ADMIN", "SHIPMENT_MANAGER"]);
@@ -52,7 +54,24 @@ export async function updateShipment(formData: FormData) {
     const uploadedImage = await parseOrderImageUploads(formData.getAll("image"));
     if (removeImage && uploadedImage) throw new Error("ORDER_IMAGE_ACTION_CONFLICT");
     const image = uploadedImage ?? (removeImage ? null : undefined);
-    await updateShipmentMemo(prisma, shipmentId, user.id, memo || null, image);
+    let correction: ShipmentCorrectionInput | undefined;
+    if (formData.has("shipmentItemsSnapshot")) {
+      const snapshot = formString(formData, "shipmentItemsSnapshot");
+      const itemIds = formData.getAll("correctionOrderItemId");
+      const stockIds = formData.getAll("correctionStockId");
+      const quantities = formData.getAll("correctionQuantity");
+      if (!snapshot || !itemIds.length || itemIds.length !== stockIds.length || itemIds.length !== quantities.length) throw new Error("INVALID_ALLOCATION");
+      correction = { snapshot, allocations: itemIds.map((itemId, index) => {
+        const stockId = typeof stockIds[index] === "string" ? String(stockIds[index]) : "";
+        const separator = stockId.lastIndexOf(":");
+        const quantityText = quantities[index];
+        const quantity = typeof quantityText === "string" && /^\d+$/.test(quantityText) ? Number(quantityText) : 0;
+        if (typeof itemId !== "string" || !itemId || separator < 1 || separator === stockId.length - 1 || !Number.isSafeInteger(quantity) || quantity < 1) throw new Error("INVALID_ALLOCATION");
+        return { orderItemId: itemId, lotId: stockId.slice(0, separator), warehouse: stockId.slice(separator + 1), quantity };
+      }) };
+    }
+    if (correction) await updateShipmentMemo(prisma, shipmentId, user.id, memo || null, image, shipmentDate, correction);
+    else await updateShipmentMemo(prisma, shipmentId, user.id, memo || null, image, shipmentDate);
   } catch (error) {
     unstable_rethrow(error);
     if (error instanceof Error && error.message === "ORDER_IMAGE_SIZE_INVALID") await fail("주문 이미지는 3MB 이하의 파일만 첨부할 수 있습니다.");
@@ -63,13 +82,32 @@ export async function updateShipment(formData: FormData) {
     if (error instanceof Error && error.message === "SHIPMENT_NOT_FOUND") await fail("출고 건을 찾을 수 없습니다.");
     if (error instanceof Error && error.message === "SHIPMENT_ALREADY_CANCELLED") await fail("삭제된 출고 건은 수정할 수 없습니다.");
     if (error instanceof Error && error.message === "SHIPMENT_NOT_EDITABLE") await fail("수정할 수 없는 출고 건입니다.");
+    if (error instanceof Error && error.message === "SHIPMENT_MEMO_TOO_LONG") await fail("출고 메모는 500자 이하로 입력하세요.");
+    if (error instanceof Error && error.message === "SHIPMENT_DATE_INVALID") await fail("실제 출고일을 올바른 날짜로 입력하세요.");
+    if (error instanceof Error && error.message === "SHIPMENT_DATE_FUTURE") await fail("실제 출고일은 오늘 이후일 수 없습니다.");
+    if (error instanceof Error && error.message === "INVALID_ALLOCATION") await fail("원주문 품목, 제조번호, 창고 및 출고 수량을 확인하세요.");
+    if (error instanceof Error && error.message === "NO_ALLOCATIONS") await fail("한 개 이상의 출고 품목이 필요합니다.");
+    if (error instanceof Error && error.message === "SHIPMENT_QUANTITY_EXCEEDS_ORDER") await fail("품목별 출고 수량은 원주문 수량을 초과할 수 없습니다.");
+    if (error instanceof Error && error.message === "PARTIAL_SHIPMENT_MEMO_REQUIRED") await fail("부분 출고로 정정할 때는 출고 메모를 입력하세요.");
+    if (error instanceof Error && error.message === "SHIPMENT_ITEMS_CHANGED") await fail("다른 사용자가 출고 품목을 수정했습니다. 목록을 새로 확인하세요.");
+    if (error instanceof Error && error.message === "SHIPMENT_REPLACEMENT_LINKED") await fail("교환 이력이 등록된 출고는 품목을 수정할 수 없습니다.");
+    if (error instanceof Error && error.message === "SHORTAGE_REORDER_ALREADY_SHIPPED") await fail("부족분 출고를 먼저 취소한 후 품목을 수정하세요.");
+    if (error instanceof Error && error.message === "SHIPMENT_RESTORE_WAREHOUSE_INACTIVE") await fail("복구할 재고의 기존 창고를 먼저 활성화하세요.");
+    if (error instanceof Error && error.message === "ALLOCATION_UNAVAILABLE") await fail("선택한 LOT의 재고 또는 출고 가능 상태가 변경되었습니다.");
+    if (error instanceof Error && error.message.startsWith("SHIPMENT_DATE_LOT_INVALID:")) {
+      await fail(`제조번호 ${error.message.slice("SHIPMENT_DATE_LOT_INVALID:".length)}의 입고일 또는 유통기한에 맞는 출고일을 선택하세요.`);
+    }
     if (error instanceof Error && error.message === "TRANSACTION_CONFLICT") await fail("다른 재고 처리와 겹쳤습니다. 잠시 후 다시 시도하세요.");
+    if (error instanceof Error && error.message === "TRANSACTION_TIMEOUT") await fail("출고 수정 처리 시간이 초과되었습니다. 잠시 후 다시 시도하세요.");
     await fail("출고 수정 중 오류가 발생했습니다. 연결 상태를 확인하세요.");
   }
 
   revalidatePath("/");
+  revalidatePath("/lots");
   revalidatePath("/movements");
+  revalidatePath("/orders");
   revalidatePath("/shipments");
+  revalidatePath("/replacements");
   await redirectWithFlash("/shipments", "success", "출고 정보가 수정되었습니다.");
 }
 
@@ -77,13 +115,22 @@ export async function confirmShipment(formData: FormData) {
   const user = await requireRole(["ADMIN", "SHIPMENT_MANAGER"]);
   const orderId = formString(formData, "orderId");
   const shipmentMemo = formString(formData, "shipmentMemo");
+  const shipmentDate = formString(formData, "shipmentDate");
+  const shipmentWarehouse = formData.has("shipmentWarehouse") ? formString(formData, "shipmentWarehouse") : ALL_SHIPMENT_WAREHOUSES;
   const lotIds = formData.getAll("lotId");
   const warehouses = formData.getAll("warehouse");
   const quantities = formData.getAll("quantity");
+  const shipmentItemIds = formData.getAll("shipmentItemId");
+  const shipmentItemWarehouses = formData.getAll("shipmentItemWarehouse");
+  const allocationItemIds = formData.getAll("allocationItemId");
+  const hasItemWarehouseSelections = shipmentItemIds.length > 0 || shipmentItemWarehouses.length > 0 || allocationItemIds.length > 0;
 
   if (!orderId) {
     await fail("출고 처리할 주문을 찾을 수 없습니다.");
   }
+
+  if (!shipmentDate) await fail("실제 출고일을 입력하세요.");
+  if (!shipmentWarehouse) await fail("출고 창고를 선택하세요.");
 
   if (
     lotIds.length !== quantities.length ||
@@ -91,6 +138,21 @@ export async function confirmShipment(formData: FormData) {
     lotIds.length === 0
   ) {
     await fail("출고 LOT 배정 정보를 확인하세요.");
+  }
+
+  const warehousesByItem = new Map<string, string>();
+  if (hasItemWarehouseSelections) {
+    if (shipmentItemIds.length !== shipmentItemWarehouses.length || allocationItemIds.length !== lotIds.length) {
+      await fail("품목별 출고 창고 선택 정보를 확인하세요.");
+    }
+    for (let index = 0; index < shipmentItemIds.length; index += 1) {
+      const itemId = shipmentItemIds[index];
+      const warehouse = shipmentItemWarehouses[index];
+      if (typeof itemId !== "string" || !itemId || typeof warehouse !== "string" || !warehouse || warehousesByItem.has(itemId)) {
+        return fail("품목별 출고 창고를 선택하세요.");
+      }
+      warehousesByItem.set(itemId, warehouse);
+    }
   }
 
   if (shipmentMemo.length > 500) {
@@ -109,7 +171,23 @@ export async function confirmShipment(formData: FormData) {
     if (!lotId || !warehouse || !Number.isInteger(quantity) || quantity < 0) {
       await fail("출고 수량은 0 이상의 정수로 입력하세요.");
     }
-    if (quantity > 0) allocations.push({ lotId, warehouse, quantity });
+    if (quantity > 0) {
+      const allocationItemId = allocationItemIds[index];
+      if (hasItemWarehouseSelections) {
+        const orderItemId = typeof allocationItemId === "string" ? allocationItemId : "";
+        const selectedWarehouse = warehousesByItem.get(orderItemId);
+        if (!selectedWarehouse || (selectedWarehouse !== ALL_SHIPMENT_WAREHOUSES && selectedWarehouse !== warehouse)) {
+          await fail("품목별 선택한 출고 창고와 LOT 배정 창고가 일치하지 않습니다.");
+        }
+        allocations.push({ lotId, warehouse, quantity, orderItemId });
+      } else {
+        allocations.push({ lotId, warehouse, quantity });
+      }
+    }
+  }
+
+  if (!hasItemWarehouseSelections && shipmentWarehouse !== ALL_SHIPMENT_WAREHOUSES && allocations.some((allocation) => allocation.warehouse !== shipmentWarehouse)) {
+    await fail("선택한 출고 창고와 LOT 배정 창고가 일치하지 않습니다.");
   }
 
   let shortageOrderNo: string | null = null;
@@ -120,7 +198,8 @@ export async function confirmShipment(formData: FormData) {
       user.id,
       undefined,
       allocations,
-      shipmentMemo || undefined
+      shipmentMemo || undefined,
+      shipmentDate
     );
     shortageOrderNo = shipment.shortageOrder?.orderNo ?? null;
   } catch (error) {
@@ -140,6 +219,14 @@ export async function confirmShipment(formData: FormData) {
 
     if (error instanceof Error && error.message === "ORDER_CANCELLED") {
       await fail("취소된 주문은 출고할 수 없습니다.");
+    }
+
+    if (error instanceof Error && error.message === "SHIPMENT_DATE_INVALID") {
+      await fail("실제 출고일을 올바른 날짜로 입력하세요.");
+    }
+
+    if (error instanceof Error && error.message === "SHIPMENT_DATE_FUTURE") {
+      await fail("실제 출고일은 오늘 이후일 수 없습니다.");
     }
 
     if (error instanceof Error && error.message.startsWith("INSUFFICIENT_STOCK:")) {
@@ -240,6 +327,8 @@ export async function cancelShipment(formData: FormData) {
     if (error instanceof Error && error.message === "SHORTAGE_REORDER_ALREADY_SHIPPED") {
       await fail("부족분 재주문이 이미 출고되어 원출고를 취소할 수 없습니다. 부족분 출고를 먼저 취소하세요.");
     }
+
+    if (error instanceof Error && error.message === "SHIPMENT_REPLACEMENT_LINKED") await fail("연결된 교환을 먼저 취소하세요.");
 
     if (error instanceof Error && error.message === "TRANSACTION_CONFLICT") {
       await fail("다른 재고 처리와 겹쳤습니다. 잠시 후 다시 시도하세요.");

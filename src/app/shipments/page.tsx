@@ -1,5 +1,5 @@
 import { AppShell, Panel, StatusBadge, Table } from "../reagent-ui";
-import { formatDate, getShipmentPageData, shipmentHistorySearchColumnOptions, shipmentOrderSearchColumnOptions, shipmentSourceLabel } from "./shipment-data";
+import { formatDate, getShipmentPageData, shipmentHistorySearchColumnOptions, shipmentHistoryStatusSearchOptions, shipmentOrderSearchColumnOptions, shipmentOrderStatusSearchOptions, shipmentSourceLabel } from "./shipment-data";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/access";
 import { parsePage } from "@/lib/pagination"; import { Pagination } from "../pagination";
@@ -13,7 +13,7 @@ import { ProgressLink } from "../progress-link";
 import type { ShipmentOrderOrigin } from "./shipment-data";
 import { ShipmentManagementDialog } from "./shipment-management-dialog";
 import { normalizeTableSearchColumn } from "@/lib/table-search-filter";
-import { inclusiveDateRangeError } from "@/lib/date";
+import { inclusiveDateRangeError, koreaDateKey } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +57,7 @@ export default async function ShipmentsPage({
   const [user, data, flash] = await Promise.all([requireUser(), getShipmentPageData(parsePage(params?.ordersPage),parsePage(params?.historyPage),params?.ordersQ?.trim(),ordersSearchBy,params?.historyQ?.trim(),historySearchBy,ordersOrigin,dates), getFlashMessage()]);
   const { orders, shipmentHistory } = data;
   const canWrite = can(user.role, "SHIPMENT_WRITE");
+  const today = koreaDateKey();
 
   return (
     <AppShell
@@ -81,7 +82,7 @@ export default async function ShipmentsPage({
             <ProgressLink aria-current={ordersOrigin === "MANUAL" ? "page" : undefined} href={orderTabHref("MANUAL")}>신규주문</ProgressLink>
             <ProgressLink aria-current={ordersOrigin === "SHORTAGE_REORDER" ? "page" : undefined} href={orderTabHref("SHORTAGE_REORDER")}>출고예정</ProgressLink>
           </nav>
-          <TableSearch columnName="ordersSearchBy" columns={shipmentOrderSearchColumnOptions} columnValue={ordersSearchBy} filters={[
+          <TableSearch columnName="ordersSearchBy" columns={shipmentOrderSearchColumnOptions} columnValue={ordersSearchBy} queryOptions={{ status: shipmentOrderStatusSearchOptions }} filters={[
             { kind: "date", group: "주문일", label: "시작일", max: params?.orderTo, name: "orderFrom", value: params?.orderFrom },
             { kind: "date", group: "주문일", label: "종료일", min: params?.orderFrom, name: "orderTo", value: params?.orderTo }
           ]} pathname="/shipments" paramName="ordersQ" placeholder="검색어 입력" preserve={{ ordersOrigin, historyPage: params?.historyPage, historyQ: params?.historyQ, historySearchBy, historyFrom: dates.historyFrom, historyTo: dates.historyTo }} value={params?.ordersQ} />
@@ -93,6 +94,7 @@ export default async function ShipmentsPage({
                 <th>주문일</th>
                 <th>처리자</th>
                 <th>품목</th>
+                <th>주문 메모</th>
                 <th>등록 구분</th>
                 <th>상태</th>
                 {canWrite ? <th>처리</th> : null}
@@ -111,14 +113,15 @@ export default async function ShipmentsPage({
                   <td>{formatDate(order.orderDate)}</td>
                   <td>{order.processorName}</td>
                   <td><ItemQuantitySummary items={order.itemDetails} /></td>
+                  <td className="shipment-order-memo">{order.memo}</td>
                   <td><StatusBadge status={order.origin} /></td>
                   <td><StatusBadge status={order.status} /></td>
-                  {canWrite ? <td><ShipmentAllocationDialog order={order} /></td> : null}
+                  {canWrite ? <td><ShipmentAllocationDialog order={order} today={today} /></td> : null}
                 </tr>
               ))}
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={canWrite ? 8 : 7}>출고 대기 주문이 없습니다.</td>
+                  <td colSpan={canWrite ? 9 : 8}>출고 대기 주문이 없습니다.</td>
                 </tr>
               ) : null}
             </tbody>
@@ -129,16 +132,17 @@ export default async function ShipmentsPage({
 
       <div className="dashboard-grid shipment-page-grid lower">
         <Panel title="최근 출고 내역" note={shipmentSourceLabel(shipmentHistory)}>
-          <TableSearch columnName="historySearchBy" columns={shipmentHistorySearchColumnOptions} columnValue={historySearchBy} filters={[
-            { kind: "date", group: "출고일", label: "시작일", max: params?.historyTo, name: "historyFrom", value: params?.historyFrom },
-            { kind: "date", group: "출고일", label: "종료일", min: params?.historyFrom, name: "historyTo", value: params?.historyTo }
+          <TableSearch columnName="historySearchBy" columns={shipmentHistorySearchColumnOptions} columnValue={historySearchBy} queryOptions={{ status: shipmentHistoryStatusSearchOptions }} filters={[
+            { kind: "date", group: "실제 출고일", label: "시작일", max: params?.historyTo, name: "historyFrom", value: params?.historyFrom },
+            { kind: "date", group: "실제 출고일", label: "종료일", min: params?.historyFrom, name: "historyTo", value: params?.historyTo }
           ]} pathname="/shipments" paramName="historyQ" placeholder="검색어 입력" preserve={{ ordersOrigin, ordersPage: params?.ordersPage, ordersQ: params?.ordersQ, ordersSearchBy, orderFrom: dates.orderFrom, orderTo: dates.orderTo }} value={params?.historyQ} />
           <Table>
             <thead>
               <tr>
                 <th>주문번호</th>
                 <th>거래처</th>
-                <th>출고일</th>
+                <th>실제 출고일</th>
+                <th>전산 등록일시</th>
                 <th>처리자</th>
                 <th>품목</th>
                 <th>출고 메모</th>
@@ -151,7 +155,8 @@ export default async function ShipmentsPage({
                 <tr key={shipment.id}>
                   <td>{shipment.orderNo}</td>
                   <td>{shipment.clientName}</td>
-                  <td>{formatDate(shipment.shippedAt)}</td>
+                  <td>{formatDate(shipment.shipmentDate)}</td>
+                  <td>{shipment.registeredAt}</td>
                   <td>{shipment.processorName}</td>
                   <td>
                     <ItemQuantitySummary
@@ -163,13 +168,13 @@ export default async function ShipmentsPage({
                   <td>{shipment.memo}</td>
                   <td><StatusBadge status={shipment.status} /></td>
                   {canWrite ? <td>{shipment.canEdit && shipment.source === "database" ? (
-                    <ShipmentManagementDialog shipment={shipment} />
+                    <ShipmentManagementDialog shipment={shipment} today={today} />
                   ) : null}</td> : null}
                 </tr>
               ))}
               {shipmentHistory.length === 0 ? (
                 <tr>
-                  <td colSpan={canWrite ? 8 : 7}>최근 출고 내역이 없습니다.</td>
+                  <td colSpan={canWrite ? 9 : 8}>최근 출고 내역이 없습니다.</td>
                 </tr>
               ) : null}
             </tbody>

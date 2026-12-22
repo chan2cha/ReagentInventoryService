@@ -5,7 +5,7 @@ import "server-only";
 import { pendingShipmentOrderWhere } from "@/domain/pending-shipment";
 import { addDateOnlyDays, koreaDateKey } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
-import { getReplacementPolicy } from "@/services/replacement-service";
+import { getReplacementPolicy, replacementCandidateWhere } from "@/services/replacement-service";
 
 export type SidebarData = {
   pendingShipments: number | null;
@@ -20,11 +20,7 @@ export async function getSidebarData(): Promise<SidebarData> {
     ]);
     const replacementThreshold = addDateOnlyDays(koreaDateKey(), policy.detectionDays);
     const replacementCandidates = await prisma.shipmentItem.count({
-      where: {
-        shipment: { status: "SHIPPED", purpose: "ORDER" },
-        reagentLot: { expirationDate: { lte: replacementThreshold } },
-        replacement: { is: null }
-      }
+      where: replacementCandidateWhere(prisma, replacementThreshold)
     });
 
     return { pendingShipments, replacementCandidates };

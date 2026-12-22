@@ -66,6 +66,66 @@ describe("TableSearch", () => {
     expect(markup).toContain('name="historyQ"');
   });
 
+  it("renders a preset query selector when the status search column is selected", () => {
+    const markup = renderToStaticMarkup(
+      <TableSearch
+        columnName="historySearchBy"
+        columns={[...searchColumns, { label: "상태", value: "status" }]}
+        columnValue="status"
+        paramName="historyQ"
+        pathname="/shipments"
+        placeholder="검색어 입력"
+        queryOptions={{ status: [
+          { label: "전체 상태", value: "" },
+          { label: "정상 출고", value: "정상 출고" },
+          { label: "부분 출고", value: "부분 출고" },
+          { label: "취소", value: "취소" }
+        ] }}
+        value="부분 출고"
+      />
+    );
+
+    expect(markup).toContain('<option value="status" selected="">상태</option>');
+    expect(markup).toContain('<select name="historyQ">');
+    expect(markup).toContain('<option value="부분 출고" selected="">부분 출고</option>');
+    expect(markup).not.toContain('type="search"');
+  });
+
+  it("keeps the text query when a column without preset values is selected", () => {
+    const markup = renderToStaticMarkup(
+      <TableSearch
+        columns={[...searchColumns, { label: "상태", value: "status" }]}
+        columnValue="name"
+        pathname="/shipments"
+        placeholder="검색어 입력"
+        queryOptions={{ status: [{ label: "접수", value: "접수" }] }}
+        value="시약"
+      />
+    );
+
+    expect(markup).toContain('type="search"');
+    expect(markup).toContain('value="시약"');
+    expect(markup).not.toContain('<select name="q">');
+  });
+
+  it("preserves a previously submitted free-text status query in the selector", () => {
+    const markup = renderToStaticMarkup(
+      <TableSearch
+        columns={[{ label: "상태", value: "status" }]}
+        columnValue="status"
+        pathname="/shipments"
+        placeholder="검색어 입력"
+        queryOptions={{ status: [
+          { label: "전체 상태", value: "" },
+          { label: "정상 출고", value: "정상 출고" }
+        ] }}
+        value="정상"
+      />
+    );
+
+    expect(markup).toContain('<option hidden="" value="정상" selected="">정상</option>');
+  });
+
   it("keeps the legacy single-filter prop working", () => {
     const markup = renderToStaticMarkup(
       <TableSearch

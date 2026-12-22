@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { DialogFrame } from "../dialog-frame";
 import { SearchableSelect, type SearchableSelectOption } from "../searchable-select";
 import { SubmitButton } from "../submit-button";
-import { deleteDefectReplacement, updateDefectReplacement } from "./actions";
+import { cancelReplacement, updateDefectReplacement } from "./actions";
 
 type Candidate = {
   id: string;
@@ -14,6 +14,7 @@ type Candidate = {
   allergenName: string;
   lotNo: string;
   shippedQuantity: number;
+  remainingQuantity?: number;
   processorName?: string;
 };
 
@@ -27,6 +28,7 @@ type EditableDefectReplacement = {
   allergenName: string;
   originalLotNo: string;
   shippedQuantity: number;
+  remainingQuantity?: number;
   quantity: number;
   reason: string | null;
 };
@@ -46,7 +48,8 @@ export function DefectReplacementManagementDialog({
     allergenCode: replacement.allergenCode,
     allergenName: replacement.allergenName,
     lotNo: replacement.originalLotNo,
-    shippedQuantity: replacement.shippedQuantity
+    shippedQuantity: replacement.shippedQuantity,
+    remainingQuantity: (replacement.remainingQuantity ?? replacement.shippedQuantity - replacement.quantity) + replacement.quantity
   }, ...candidates.filter((candidate) => candidate.id !== replacement.originalShipmentItemId)], [candidates, replacement]);
   const options = useMemo<SearchableSelectOption[]>(() => availableCandidates.map((item) => ({
     id: item.id,
@@ -67,7 +70,7 @@ export function DefectReplacementManagementDialog({
     eyebrow="DEFECT REPLACEMENT MANAGEMENT"
     showPlus={false}
     subtitle={<span>{replacement.replacementNo}</span>}
-    title="제품 하자 교환 수정 및 삭제"
+    title="제품 하자 교환 수정 및 취소"
     triggerClassName="table-action secondary"
     triggerLabel="관리"
   >
@@ -87,7 +90,7 @@ export function DefectReplacementManagementDialog({
         />
         <label><span>교환 수량</span><input
           defaultValue={replacement.quantity}
-          max={selectedCandidate?.shippedQuantity}
+          max={selectedCandidate?.remainingQuantity ?? selectedCandidate?.shippedQuantity}
           min={1}
           name="quantity"
           required
@@ -106,20 +109,20 @@ export function DefectReplacementManagementDialog({
           <SubmitButton className="primary-button" pendingLabel="저장 중...">수정 저장</SubmitButton>
         </div>
       </form>
-      <form action={deleteDefectReplacement} className="management-delete-form">
+      <form action={cancelReplacement} className="management-delete-form">
         <input name="replacementId" type="hidden" value={replacement.id} />
-        <label><span>교환 내역 삭제</span><input
-          aria-label="제품 하자 교환 삭제 사유"
+        <label><span>교환 내역 취소</span><input
+          aria-label="제품 하자 교환 취소 사유"
           maxLength={200}
-          name="deleteReason"
-          placeholder="삭제 사유를 입력하세요."
+          name="reason"
+          placeholder="취소 사유를 입력하세요."
           required
         /></label>
         <SubmitButton
           className="primary-button danger"
-          confirmMessage={`${replacement.replacementNo} 제품 하자 교환 내역을 삭제하시겠습니까?`}
-          pendingLabel="삭제 중..."
-        >삭제</SubmitButton>
+          confirmMessage={`${replacement.replacementNo} 제품 하자 교환 내역을 취소하시겠습니까?`}
+          pendingLabel="취소 중..."
+        >취소</SubmitButton>
       </form>
     </div>
   </DialogFrame>;

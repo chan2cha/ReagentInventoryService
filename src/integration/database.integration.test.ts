@@ -3,10 +3,12 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cancelPendingOrder } from "../services/order-service";
 import { createOrderValue } from "../services/order-create-service";
-import { processShipment, reverseShipment } from "../services/shipment-service";
+import { processShipment, reverseShipment, updateShipmentMemo } from "../services/shipment-service";
+import { addDateOnlyDays, koreaDateKey } from "../lib/date";
+import { shipmentItemsSnapshot } from "../domain/shipment-correction";
 import { adjustLotStockValue } from "../services/stock-service";
 import { transferWarehouseStock } from "../services/warehouse-transfer-service";
-import { completeReplacement, confirmReplacement } from "../services/replacement-service";
+import { cancelReplacement, completeReplacement, confirmReplacement, registerDefectReplacement, remainingExpiryQuantity, replacementCandidateWhere, updateCompletedReplacement } from "../services/replacement-service";
 import {
   registerReceiving,
   updateReceivingRecord,
@@ -56,6 +58,8 @@ const runId = `integration-${Date.now()}`;
 const shipmentNow = new Date("2030-01-15T03:00:00.000Z");
 let userId: string;
 let allergenId: string;
+let secondaryAllergenId: string | undefined;
+let correctionAllergenId: string | undefined;
 let clientId: string;
 const requiredWarehouseCodes = ["FINISHED_GOODS", "SAMPLE", "RETURNED"] as const;
 const originalWarehouseActivity = new Map<string, boolean>();
@@ -185,6 +189,14 @@ describe("database transactions", () => {
         await prisma.reagentLot.deleteMany({ where: { allergenId } });
         await prisma.allergen.deleteMany({ where: { id: allergenId } });
       }
+      if (secondaryAllergenId) {
+        await prisma.reagentLot.deleteMany({ where: { allergenId: secondaryAllergenId } });
+        await prisma.allergen.deleteMany({ where: { id: secondaryAllergenId } });
+      }
+      if (correctionAllergenId) {
+        await prisma.reagentLot.deleteMany({ where: { allergenId: correctionAllergenId } });
+        await prisma.allergen.deleteMany({ where: { id: correctionAllergenId } });
+      }
       if (clientId) {
         await prisma.client.deleteMany({ where: { id: clientId } });
       }
@@ -280,6 +292,8 @@ describe("database transactions", () => {
     const later = await createLot({ allergenId, lotNo: `${runId}-later`, expirationDate: new Date("2032-01-01"), receivedDate: new Date("2029-01-01"), initialQuantity: 5, currentQuantity: 5 });
     const order = await createOrder(5);
     const shipment = await processShipment(prisma, order.id, userId, shipmentNow);
+    expect(shipment.memo).toBeNull();
+    expect(await prisma.auditLog.findFirstOrThrow({ where: { action: "SHIPMENT_CREATE", entityId: shipment.id } })).toMatchObject({ description: expect.stringContaining("유통기한 빠른 순 자동 출고") });
     expect(await prisma.shipmentItem.findMany({ where: { shipmentId: shipment.id }, orderBy: { reagentLot: { expirationDate: "asc" } }, select: { reagentLotId: true, quantity: true } })).toEqual([{ reagentLotId: early.id, quantity: 2 }, { reagentLotId: later.id, quantity: 3 }]);
     await expect(processShipment(prisma, order.id, userId, shipmentNow)).rejects.toThrow("ORDER_ALREADY_SHIPPED");
   });
@@ -487,7 +501,7 @@ describe("database transactions", () => {
       [{ lotId: selectedLot.id, warehouse: "FINISHED_GOODS", quantity: 1 }],
       "대체 LOT 우선 출고"
     );
-    expect(originalShipment.memo).toBe("수동 LOT 배정 출고 / 메모: 대체 LOT 우선 출고");
+    expect(originalShipment.memo).toBe("대체 LOT 우선 출고");
     expect(await prisma.auditLog.count({
       where: {
         action: "SHIPMENT_CREATE",
@@ -829,7 +843,258 @@ describe("database transactions", () => {
     const completed = await completeReplacement(prisma, { replacementId: replacement.id, disposition: "CLIENT_DISPOSED", actorId: userId, now: shipmentNow });
 
     expect(completed).toMatchObject({ status: "COMPLETED", confirmedQuantity: 1, returnDisposition: "CLIENT_DISPOSED" });
-    expect(await prisma.shipment.findUniqueOrThrow({ where: { id: completed.replacementShipmentId! } })).toMatchObject({ purpose: "REPLACEMENT", status: "SHIPPED" });
+    expect(await prisma.shipment.findUniqueOrThrow({ where: { id: completed.replacementShipmentId! } })).toMatchObject({ purpose: "REPLACEMENT", status: "SHIPPED", memo: null });
     expect(await prisma.stockMovement.count({ where: { refType: "REPLACEMENT", refId: replacement.id, type: "OUT" } })).toBeGreaterThan(0);
+    const originalItems = await prisma.shipmentItem.findMany({ where: { shipmentId: shipment.id } });
+    const orderItem = await prisma.orderItem.findFirstOrThrow({ where: { orderId: order.id } });
+    await expect(updateShipmentMemo(prisma, shipment.id, userId, "정정", undefined, undefined, {
+      snapshot: shipmentItemsSnapshot(originalItems), allocations: [{ orderItemId: orderItem.id, lotId: originalLot.id, warehouse: "FINISHED_GOODS", quantity: 1 }]
+    })).rejects.toThrow("SHIPMENT_REPLACEMENT_LINKED");
+  });
+
+  it("keeps the unreviewed portion available after a partial exclusion and restores it on cancellation", async () => {
+    const lot = await createLot({ allergenId, lotNo: `${runId}-partial-exclusion`, expirationDate: new Date("2030-03-01"), receivedDate: new Date("2029-01-01"), initialQuantity: 10, currentQuantity: 10 });
+    const order = await createOrder(10);
+    const shipment = await processShipment(prisma, order.id, userId, shipmentNow, [{ lotId: lot.id, warehouse: "FINISHED_GOODS", quantity: 10 }]);
+    const item = await prisma.shipmentItem.findFirstOrThrow({ where: { shipmentId: shipment.id } });
+    const reviewed = async () => prisma.shipmentItem.findUniqueOrThrow({ where: { id: item.id }, include: { replacements: true } });
+    const eligible = () => prisma.shipmentItem.count({ where: { id: item.id, ...replacementCandidateWhere(prisma, new Date("2030-03-16")) } });
+    const review = (quantity: number, reason: string, exclude = false) => confirmReplacement(prisma, { shipmentItemId: item.id, quantity, actorId: userId, now: shipmentNow, ...(exclude ? { excludeReason: reason } : { reason }) });
+
+    const excluded = await review(3, "3개 사용 완료", true);
+    expect(excluded).toMatchObject({ status: "EXCLUDED", confirmedQuantity: 3, exclusionReason: "3개 사용 완료" });
+    expect(remainingExpiryQuantity(await reviewed())).toBe(7);
+    expect(await eligible()).toBe(1);
+    await expect(review(8, "초과 확정")).rejects.toThrow("REPLACEMENT_QUANTITY_EXCEEDS_SHIPMENT");
+    const confirmed = await review(4, "거래처 잔량 확인");
+    expect(confirmed).toMatchObject({ reason: "거래처 잔량 확인", confirmedQuantity: 4 });
+    expect(remainingExpiryQuantity(await reviewed())).toBe(3);
+    const last = await review(3, "나머지 사용 완료", true);
+    expect(remainingExpiryQuantity(await reviewed())).toBe(0);
+    expect(await eligible()).toBe(0);
+    await cancelReplacement(prisma, { replacementId: excluded.id, actorId: userId, reason: "제외 수량 재확인" });
+    expect(remainingExpiryQuantity(await reviewed())).toBe(3);
+    expect(await eligible()).toBe(1);
+    await cancelReplacement(prisma, { replacementId: confirmed.id, actorId: userId, reason: "교환 확정 취소" });
+    expect(await reviewed()).toMatchObject({ replacementReservedQuantity: 0, expiryReviewedQuantity: 3 });
+    expect(remainingExpiryQuantity(await reviewed())).toBe(7);
+    await cancelReplacement(prisma, { replacementId: last.id, actorId: userId, reason: "제외 취소" });
+    expect(await reviewed()).toMatchObject({ replacementReservedQuantity: 0, expiryReviewedQuantity: 0 });
+    expect(remainingExpiryQuantity(await reviewed())).toBe(10);
+  });
+
+  it("records a prior-day shipment separately from registration and validates LOTs against the shipment date", async () => {
+    const expiredAtRegistration = await createLot({ allergenId, lotNo: `${runId}-backdated`, expirationDate: new Date("2030-01-14"), receivedDate: new Date("2029-01-01"), initialQuantity: 2, currentQuantity: 2 });
+    const receivedAfterShipment = await createLot({ allergenId, lotNo: `${runId}-received-later`, expirationDate: new Date("2031-01-01"), receivedDate: new Date("2030-01-15"), initialQuantity: 1, currentQuantity: 1 });
+    const order = await createOrder(2);
+    const allocation = [{ lotId: expiredAtRegistration.id, warehouse: "FINISHED_GOODS", quantity: 2 }];
+    const laterAllocation = [{ lotId: receivedAfterShipment.id, warehouse: "FINISHED_GOODS", quantity: 1 }];
+
+    await expect(processShipment(prisma, order.id, userId, shipmentNow, allocation, undefined, "2030-02-30"))
+      .rejects.toThrow("SHIPMENT_DATE_INVALID");
+    await expect(processShipment(prisma, order.id, userId, shipmentNow, allocation, undefined, "2030-01-16"))
+      .rejects.toThrow("SHIPMENT_DATE_FUTURE");
+    await expect(processShipment(prisma, order.id, userId, shipmentNow, laterAllocation, undefined, "2030-01-14"))
+      .rejects.toThrow("INVALID_ALLOCATION");
+    expect(await finishedGoodsQuantity(expiredAtRegistration.id)).toBe(2);
+
+    const result = await processShipment(prisma, order.id, userId, shipmentNow, allocation, undefined, "2030-01-14");
+    const shipment = await prisma.shipment.findUniqueOrThrow({ where: { id: result.id } });
+    expect(shipment.shipmentDate).toEqual(new Date("2030-01-14T00:00:00.000Z"));
+    expect(shipment.shippedAt).toEqual(shipmentNow);
+    expect(await finishedGoodsQuantity(expiredAtRegistration.id)).toBe(0);
+    expect(await finishedGoodsQuantity(receivedAfterShipment.id)).toBe(1);
+    expect(await prisma.auditLog.findFirstOrThrow({ where: { action: "SHIPMENT_CREATE", entityId: shipment.id } }))
+      .toMatchObject({ description: expect.stringContaining("실제 출고일 2030-01-14") });
+  });
+
+  it("corrects the actual shipment date without changing registration time, shipped quantities or movements", async () => {
+    const today = koreaDateKey();
+    const yesterday = addDateOnlyDays(today, -1).toISOString().slice(0, 10);
+    const correctedDate = addDateOnlyDays(today, -2);
+    const correctedDateKey = correctedDate.toISOString().slice(0, 10);
+    const beforeReceipt = addDateOnlyDays(today, -3).toISOString().slice(0, 10);
+    const tomorrow = addDateOnlyDays(today, 1).toISOString().slice(0, 10);
+    const lot = await createLot({ allergenId, lotNo: `${runId}-date-correction`, expirationDate: addDateOnlyDays(today, -1), receivedDate: correctedDate, initialQuantity: 2, currentQuantity: 2 });
+    const order = await createOrder(2);
+    const result = await processShipment(prisma, order.id, userId, undefined, [{ lotId: lot.id, warehouse: "FINISHED_GOODS", quantity: 2 }], "메".repeat(500), yesterday);
+    const original = await prisma.shipment.findUniqueOrThrow({ where: { id: result.id } });
+    const movement = await prisma.stockMovement.findFirstOrThrow({ where: { refType: "SHIPMENT", refId: result.id } });
+    expect(original.memo).toBe("메".repeat(500));
+
+    await expect(updateShipmentMemo(prisma, result.id, userId, "invalid", undefined, beforeReceipt)).rejects.toThrow("SHIPMENT_DATE_LOT_INVALID");
+    await expect(updateShipmentMemo(prisma, result.id, userId, "invalid", undefined, today)).rejects.toThrow("SHIPMENT_DATE_LOT_INVALID");
+    await expect(updateShipmentMemo(prisma, result.id, userId, "invalid", undefined, tomorrow)).rejects.toThrow("SHIPMENT_DATE_FUTURE");
+    expect(await prisma.shipment.findUniqueOrThrow({ where: { id: result.id } })).toMatchObject({
+      shipmentDate: original.shipmentDate, memo: original.memo
+    });
+
+    await updateShipmentMemo(prisma, result.id, userId, original.memo, undefined, correctedDateKey);
+
+    expect(await prisma.shipment.findUniqueOrThrow({ where: { id: result.id } })).toMatchObject({
+      shipmentDate: correctedDate, shippedAt: original.shippedAt, memo: original.memo
+    });
+    expect(await prisma.shipmentItem.count({ where: { shipmentId: result.id, quantity: 2 } })).toBe(1);
+    expect(await finishedGoodsQuantity(lot.id)).toBe(0);
+    expect(await prisma.stockMovement.findUniqueOrThrow({ where: { id: movement.id } })).toEqual(movement);
+    expect(await prisma.auditLog.findFirstOrThrow({ where: { action: "SHIPMENT_UPDATE", entityId: result.id } }))
+      .toMatchObject({ description: expect.stringContaining(`${yesterday} → ${correctedDateKey}`) });
+  });
+
+  it("ships different order items from their selected warehouses and rejects a LOT assigned to the wrong item", async () => {
+    const secondAllergen = await prisma.allergen.create({ data: { code: `${runId}-second`, name: "Second reagent" } });
+    secondaryAllergenId = secondAllergen.id;
+    const firstLot = await createLot({ allergenId, lotNo: `${runId}-multi-first`, expirationDate: new Date("2031-01-01"), receivedDate: new Date("2029-01-01"), initialQuantity: 2, currentQuantity: 2 });
+    const secondLot = await createLot({ allergenId: secondaryAllergenId, lotNo: `${runId}-multi-second`, expirationDate: new Date("2031-01-01"), receivedDate: new Date("2029-01-01"), initialQuantity: 3, currentQuantity: 0 });
+    await prisma.warehouseStock.create({ data: { reagentLotId: secondLot.id, warehouse: "SAMPLE", quantity: 3 } });
+    const order = await prisma.order.create({
+      data: { orderNo: `${runId}-multi-warehouse-order`, clientId, createdBy: userId, items: { create: [{ allergenId, quantity: 2 }, { allergenId: secondaryAllergenId, quantity: 3 }] } },
+      include: { items: true }
+    });
+    const firstItem = order.items.find((item) => item.allergenId === allergenId)!;
+    const secondItem = order.items.find((item) => item.allergenId === secondaryAllergenId)!;
+    const allocations = [
+      { orderItemId: firstItem.id, lotId: firstLot.id, warehouse: "FINISHED_GOODS", quantity: 2 },
+      { orderItemId: secondItem.id, lotId: secondLot.id, warehouse: "SAMPLE", quantity: 3 }
+    ];
+
+    await expect(processShipment(prisma, order.id, userId, shipmentNow, [
+      { ...allocations[0], orderItemId: secondItem.id }, allocations[1]
+    ])).rejects.toThrow("INVALID_ALLOCATION");
+    expect(await finishedGoodsQuantity(firstLot.id)).toBe(2);
+
+    const shipment = await processShipment(prisma, order.id, userId, shipmentNow, allocations);
+    expect(shipment.memo).toBeNull();
+    expect(await prisma.shipmentItem.findMany({ where: { shipmentId: shipment.id }, select: { reagentLotId: true, warehouse: true, quantity: true } }))
+      .toEqual(expect.arrayContaining([
+        { reagentLotId: firstLot.id, warehouse: "FINISHED_GOODS", quantity: 2 },
+        { reagentLotId: secondLot.id, warehouse: "SAMPLE", quantity: 3 }
+      ]));
+    expect(await finishedGoodsQuantity(firstLot.id)).toBe(0);
+    expect(await prisma.warehouseStock.findUniqueOrThrow({ where: { reagentLotId_warehouse: { reagentLotId: secondLot.id, warehouse: "SAMPLE" } } }))
+      .toMatchObject({ quantity: 0 });
+  });
+
+  it("corrects shipment products, LOTs and quantities atomically, synchronizes shortages, and preserves reversibility", async () => {
+    const secondAllergen = await prisma.allergen.create({ data: { code: `${runId}-correction`, name: "Correction reagent" } });
+    correctionAllergenId = secondAllergen.id;
+    const common = { expirationDate: new Date("2031-01-01"), receivedDate: new Date("2029-01-01") };
+    const oldFirst = await createLot({ ...common, allergenId, lotNo: `${runId}-correction-old`, initialQuantity: 4, currentQuantity: 4 });
+    const newFirst = await createLot({ ...common, allergenId, lotNo: `${runId}-correction-new`, initialQuantity: 4, currentQuantity: 4 });
+    const secondLot = await createLot({ ...common, allergenId: secondAllergen.id, lotNo: `${runId}-correction-second`, initialQuantity: 3, currentQuantity: 3 });
+    const order = await prisma.order.create({ data: {
+      orderNo: `${runId}-correction-order`, clientId, createdBy: userId,
+      items: { create: [{ allergenId, quantity: 4 }, { allergenId: secondAllergen.id, quantity: 3 }] }
+    }, include: { items: true } });
+    const firstItem = order.items.find((item) => item.allergenId === allergenId)!;
+    const secondItem = order.items.find((item) => item.allergenId === secondAllergen.id)!;
+    const initial = await processShipment(prisma, order.id, userId, shipmentNow, [
+      { lotId: oldFirst.id, warehouse: "FINISHED_GOODS", quantity: 4, orderItemId: firstItem.id },
+      { lotId: secondLot.id, warehouse: "FINISHED_GOODS", quantity: 1, orderItemId: secondItem.id }
+    ], "부분 출고");
+    const originalItems = await prisma.shipmentItem.findMany({ where: { shipmentId: initial.id } });
+    const snapshot = shipmentItemsSnapshot(originalItems);
+    const allocations = [
+      { lotId: newFirst.id, warehouse: "FINISHED_GOODS", quantity: 3, orderItemId: firstItem.id },
+      { lotId: secondLot.id, warehouse: "FINISHED_GOODS", quantity: 3, orderItemId: secondItem.id }
+    ];
+    const correct = (items: typeof allocations, expectedSnapshot: string) => updateShipmentMemo(prisma, initial.id, userId, "출고 정정", undefined, undefined, { snapshot: expectedSnapshot, allocations: items });
+    const currentSnapshot = async () => shipmentItemsSnapshot(await prisma.shipmentItem.findMany({ where: { shipmentId: initial.id } }));
+
+    await expect(correct([{ ...allocations[0], quantity: 5 }, allocations[1]], snapshot)).rejects.toThrow("SHIPMENT_QUANTITY_EXCEEDS_ORDER");
+    await expect(correct([{ ...allocations[0], orderItemId: "outside-order" }, allocations[1]], snapshot)).rejects.toThrow("INVALID_ALLOCATION");
+    await expect(updateShipmentMemo(prisma, initial.id, userId, null, undefined, undefined, { snapshot, allocations })).rejects.toThrow("PARTIAL_SHIPMENT_MEMO_REQUIRED");
+    expect(await finishedGoodsQuantity(oldFirst.id)).toBe(0);
+    expect(await finishedGoodsQuantity(newFirst.id)).toBe(4);
+    expect(await finishedGoodsQuantity(secondLot.id)).toBe(2);
+
+    await correct(allocations, snapshot);
+    expect(await prisma.shipment.findUniqueOrThrow({ where: { id: initial.id } })).toMatchObject({ fulfillmentStatus: "PARTIAL", shippedAt: initial.shippedAt });
+    expect(await finishedGoodsQuantity(oldFirst.id)).toBe(4);
+    expect(await finishedGoodsQuantity(newFirst.id)).toBe(1);
+    expect(await finishedGoodsQuantity(secondLot.id)).toBe(0);
+    const shortageId = initial.shortageOrder!.id;
+    expect(await prisma.orderItem.findMany({ where: { orderId: shortageId }, select: { allergenId: true, quantity: true } })).toEqual([{ allergenId, quantity: 1 }]);
+    await expect(correct(allocations, snapshot)).rejects.toThrow("SHIPMENT_ITEMS_CHANGED");
+
+    await correct([{ ...allocations[0], quantity: 4 }, allocations[1]], await currentSnapshot());
+    expect(await prisma.shipment.findUniqueOrThrow({ where: { id: initial.id } })).toMatchObject({ fulfillmentStatus: "NORMAL" });
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: shortageId } })).toMatchObject({ status: "CANCELLED" });
+    await correct(allocations, await currentSnapshot());
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: shortageId } })).toMatchObject({ status: "RECEIVED" });
+    const shortageShipment = await processShipment(prisma, shortageId, userId, shipmentNow, [{ lotId: oldFirst.id, warehouse: "FINISHED_GOODS", quantity: 1 }]);
+    await expect(correct([{ ...allocations[0], quantity: 4 }, allocations[1]], await currentSnapshot())).rejects.toThrow("SHORTAGE_REORDER_ALREADY_SHIPPED");
+    await reverseShipment(prisma, shortageShipment.id, userId, "정정 검증");
+    await reverseShipment(prisma, initial.id, userId, "정정 후 취소 검증");
+    expect(await finishedGoodsQuantity(oldFirst.id)).toBe(4);
+    expect(await finishedGoodsQuantity(newFirst.id)).toBe(4);
+    expect(await finishedGoodsQuantity(secondLot.id)).toBe(3);
+    expect(await prisma.stockMovement.count({ where: { refId: initial.id, refType: "SHIPMENT_CORRECTION" } })).toBeGreaterThan(0);
+    const movementRows = await listMovementExportRows(prisma, { q: order.orderNo, searchBy: "reason" });
+    const correctionRows = movementRows.filter((row) => row.refType === "SHIPMENT_CORRECTION");
+    expect(correctionRows.length).toBeGreaterThan(0);
+    expect(correctionRows.every((row) => row.orderNo === order.orderNo)).toBe(true);
+  });
+
+  it("creates a new shortage order when a full shipment is corrected across warehouses", async () => {
+    const lot = await createLot({ allergenId, lotNo: `${runId}-correction-warehouse`, expirationDate: new Date("2031-01-01"), receivedDate: new Date("2029-01-01"), initialQuantity: 4, currentQuantity: 4 });
+    await prisma.warehouseStock.create({ data: { reagentLotId: lot.id, warehouse: "SAMPLE", quantity: 3 } });
+    const order = await prisma.order.create({ data: {
+      orderNo: `${runId}-correction-warehouse-order`, clientId, createdBy: userId,
+      items: { create: { allergenId, quantity: 4 } }
+    }, include: { items: true } });
+    const shipment = await processShipment(prisma, order.id, userId, shipmentNow, [{ lotId: lot.id, warehouse: "FINISHED_GOODS", quantity: 4 }]);
+    expect(shipment.shortageOrder).toBeNull();
+    const snapshot = shipmentItemsSnapshot(await prisma.shipmentItem.findMany({ where: { shipmentId: shipment.id } }));
+    await updateShipmentMemo(prisma, shipment.id, userId, "출고 창고 및 수량 정정", undefined, undefined, {
+      snapshot, allocations: [{ orderItemId: order.items[0].id, lotId: lot.id, warehouse: "SAMPLE", quantity: 3 }]
+    });
+    const corrected = await prisma.shipment.findUniqueOrThrow({ where: { id: shipment.id }, include: { items: true, shortageReorder: { include: { items: true } } } });
+    expect(corrected.fulfillmentStatus).toBe("PARTIAL");
+    expect(corrected.items).toMatchObject([{ warehouse: "SAMPLE", quantity: 3 }]);
+    expect(corrected.shortageReorder).toMatchObject({ status: "RECEIVED", items: [{ allergenId, quantity: 1 }] });
+    expect(await finishedGoodsQuantity(lot.id)).toBe(4);
+    expect(await prisma.warehouseStock.findUniqueOrThrow({ where: { reagentLotId_warehouse: { reagentLotId: lot.id, warehouse: "SAMPLE" } } })).toMatchObject({ quantity: 0 });
+    await reverseShipment(prisma, shipment.id, userId, "정정 출고 취소 검증");
+    expect(await finishedGoodsQuantity(lot.id)).toBe(4);
+    expect(await prisma.warehouseStock.findUniqueOrThrow({ where: { reagentLotId_warehouse: { reagentLotId: lot.id, warehouse: "SAMPLE" } } })).toMatchObject({ quantity: 3 });
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: corrected.shortageReorder!.id } })).toMatchObject({ status: "CANCELLED" });
+  });
+
+  it("tracks cumulative replacement quantities, validates actual dates and warehouses, and reverses corrected replacement stock", async () => {
+    const common = { allergenId, receivedDate: new Date("2029-01-01"), expirationDate: new Date("2031-01-01") };
+    const original = await createLot({ ...common, lotNo: `${runId}-after-original`, initialQuantity: 4, currentQuantity: 4 });
+    const valid = await createLot({ ...common, lotNo: `${runId}-after-valid`, initialQuantity: 3, currentQuantity: 3 });
+    const alternate = await createLot({ ...common, lotNo: `${runId}-after-alternate`, initialQuantity: 4, currentQuantity: 0 });
+    await prisma.warehouseStock.create({ data: { reagentLotId: alternate.id, warehouse: "SAMPLE", quantity: 4 } });
+    const expired = await createLot({ ...common, expirationDate: new Date("2030-01-12"), lotNo: `${runId}-after-expired`, initialQuantity: 2, currentQuantity: 2 });
+    const order = await prisma.order.create({ data: { orderNo: `${runId}-after-order`, clientId, createdBy: userId, items: { create: { allergenId, quantity: 4 } } } });
+    const shipment = await processShipment(prisma, order.id, userId, shipmentNow, [{ lotId: original.id, warehouse: "FINISHED_GOODS", quantity: 4 }], undefined, "2030-01-10");
+    const item = await prisma.shipmentItem.findFirstOrThrow({ where: { shipmentId: shipment.id } });
+    const register = (quantity: number) => registerDefectReplacement(prisma, { shipmentItemId: item.id, quantity, actorId: userId, reason: "테스트 하자", now: shipmentNow });
+    const first = await register(2), second = await register(1);
+    await expect(register(2)).rejects.toThrow("REPLACEMENT_QUANTITY_EXCEEDS_SHIPMENT");
+    await expect(reverseShipment(prisma, shipment.id, userId, "원출고 취소")).rejects.toThrow("SHIPMENT_REPLACEMENT_LINKED");
+    const finish = (lotId: string) => completeReplacement(prisma, { replacementId: first.id, actorId: userId, now: shipmentNow, shipmentDate: "2030-01-14", disposition: "NOT_COLLECTED", allocations: [{ lotId, warehouse: "FINISHED_GOODS", quantity: 2 }] });
+    await expect(finish(expired.id)).rejects.toThrow("REPLACEMENT_ALLOCATION_INVALID");
+    const completed = await finish(valid.id);
+    expect(await finishedGoodsQuantity(valid.id)).toBe(1);
+    expect(await prisma.shipment.findUniqueOrThrow({ where: { id: completed.replacementShipmentId! } })).toMatchObject({ shipmentDate: new Date("2030-01-14"), shippedAt: shipmentNow });
+    const snapshot = shipmentItemsSnapshot(await prisma.shipmentItem.findMany({ where: { shipmentId: completed.replacementShipmentId! } }));
+    await updateCompletedReplacement(prisma, { replacementId: first.id, actorId: userId, now: shipmentNow, shipmentDate: "2030-01-14", memo: "제조번호 정정", disposition: "COLLECTED_PENDING_DISPOSAL", returnDate: "2030-01-15", returnNote: "회수 확인", correction: { snapshot, allocations: [{ orderItemId: item.id, lotId: alternate.id, warehouse: "SAMPLE", quantity: 3 }] } });
+    expect(await finishedGoodsQuantity(valid.id)).toBe(3);
+    expect(await prisma.warehouseStock.findUniqueOrThrow({ where: { reagentLotId_warehouse: { reagentLotId: alternate.id, warehouse: "SAMPLE" } } })).toMatchObject({ quantity: 1 });
+    expect(await prisma.shipmentItem.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ replacementReservedQuantity: 4 });
+    expect(await prisma.replacement.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({ confirmedQuantity: 3, returnDisposition: "COLLECTED_PENDING_DISPOSAL", returnProcessedAt: new Date("2030-01-15") });
+    await expect(register(1)).rejects.toThrow("REPLACEMENT_QUANTITY_EXCEEDS_SHIPMENT");
+    await cancelReplacement(prisma, { replacementId: first.id, actorId: userId, reason: "교환 정정 후 취소" });
+    await cancelReplacement(prisma, { replacementId: second.id, actorId: userId, reason: "미출고 교환 취소" });
+    expect(await prisma.warehouseStock.findUniqueOrThrow({ where: { reagentLotId_warehouse: { reagentLotId: alternate.id, warehouse: "SAMPLE" } } })).toMatchObject({ quantity: 4 });
+    expect(await prisma.shipmentItem.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ replacementReservedQuantity: 0 });
+    const movements = await listMovementExportRows(prisma, { q: first.replacementNo, searchBy: "reason" });
+    expect(movements.length).toBeGreaterThan(1);
+    expect(movements.every((movement) => movement.orderNo === order.orderNo && movement.refType === "REPLACEMENT")).toBe(true);
+    await reverseShipment(prisma, shipment.id, userId, "교환 취소 후 원출고 취소");
+    expect(await finishedGoodsQuantity(original.id)).toBe(4);
   });
 });

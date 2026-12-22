@@ -13,11 +13,12 @@ vi.mock("@/lib/prisma", () => ({
       count: mocks.orderCount
     },
     shipmentItem: {
-      count: mocks.shipmentItemCount
+      count: mocks.shipmentItemCount, fields: { quantity: "quantity-field" }
     }
   }
 }));
-vi.mock("@/services/replacement-service", () => ({
+vi.mock("@/services/replacement-service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/services/replacement-service")>(),
   getReplacementPolicy: mocks.getReplacementPolicy
 }));
 
@@ -45,7 +46,8 @@ describe("sidebar notification badges", () => {
       where: {
         shipment: { status: "SHIPPED", purpose: "ORDER" },
         reagentLot: { expirationDate: { lte: expect.any(Date) } },
-        replacement: { is: null }
+        expiryReviewedQuantity: { lt: "quantity-field" },
+        replacements: { none: { status: "EXCLUDED", origin: "EXPIRY", legacyFullExclusion: true } }
       }
     });
     expect(formatSidebarBadge(1)).toBe("1");

@@ -8,6 +8,8 @@ import { SubmitButton } from "../submit-button";
 import { DialogFrame } from "../dialog-frame";
 import { useRef, useState } from "react";
 import { useConfirmationDialog } from "../confirmation-dialog";
+import { SearchableSelect, type SearchableSelectOption } from "../searchable-select";
+import { ALL_SHIPMENT_WAREHOUSES } from "@/domain/warehouse";
 
 type AllocationLot = ShipmentAllocationItemRow["lots"][number];
 type AllocationItem = NonNullable<ShipmentOrderRow["allocationItems"]>[number];
@@ -69,13 +71,61 @@ export function prioritizeShipmentLot(
   return quantities;
 }
 
-function AllocationItemEditor({
-  item,
+export function allocationItemsForShipmentDate(
+  items: readonly AllocationItem[],
+  shipmentDate: string,
+  warehousesByItem: Readonly<Record<string, string>> = {}
+) {
+  return items.map((item) => {
+    const warehouse = warehousesByItem[item.id] ?? ALL_SHIPMENT_WAREHOUSES;
+    const eligibleLots = item.lots.filter((lot) => (
+      (warehouse === ALL_SHIPMENT_WAREHOUSES || lot.warehouse === warehouse)
+      && lot.receivedDate <= shipmentDate && lot.expirationDate >= shipmentDate
+    ));
+    const recommended = prioritizeShipmentLot(eligibleLots, item.quantity, "");
+    return {
+      ...item,
+      availableQuantity: eligibleLots.reduce((sum, lot) => sum + lot.currentQuantity, 0),
+      lots: eligibleLots.map((lot) => ({ ...lot, recommendedQuantity: recommended[lot.id] ?? 0 }))
+    };
+  });
+}
+
+export function shipmentWarehouseOptions(items: readonly AllocationItem[]): SearchableSelectOption[] {
+  const warehouses = new Map<string, SearchableSelectOption>();
+  for (const item of items) {
+    for (const lot of item.lots) {
+      warehouses.set(lot.warehouse, { id: lot.warehouse, label: lot.warehouseName, description: lot.warehouse });
+    }
+  }
+  return [
+    { id: ALL_SHIPMENT_WAREHOUSES, label: "전체 창고", description: "여러 창고의 재고 배정 가능" },
+    ...[...warehouses.values()].sort((left, right) => left.label.localeCompare(right.label, "ko-KR"))
+  ];
+}
+
+function recommendedTotals(items: readonly AllocationItem[]) {
+  return Object.fromEntries(items.map((item) => [
+    item.id,
+    item.lots.reduce((total, lot) => total + lot.recommendedQuantity, 0)
+  ]));
+}
+
+export function AllocationItemEditor({
+  sourceItem,
+  shipmentDate,
+  warehouse,
+  onWarehouseChange,
   onAllocatedQuantityChange
 }: {
-  item: AllocationItem;
+  sourceItem: AllocationItem;
+  shipmentDate: string;
+  warehouse: string;
+  onWarehouseChange: (warehouse: string, quantity: number) => void;
   onAllocatedQuantityChange: (quantity: number) => void;
 }) {
+  const [warehouseSelection, setWarehouseSelection] = useState(warehouse);
+  const [item] = allocationItemsForShipmentDate([sourceItem], shipmentDate, { [sourceItem.id]: warehouse });
   const recommended = () => Object.fromEntries(
     item.lots.map((lot) => [lot.id, lot.recommendedQuantity])
   );
@@ -99,9 +149,29 @@ function AllocationItemEditor({
 
   return <section className="allocation-item">
     <header>
-      <div>
+      <div className="allocation-item-heading">
         <strong>{item.code} · {item.name}</strong>
         <span>주문 수량 <b>{item.quantity}개</b> · 출고 가능 {item.availableQuantity}개</span>
+      </div>
+      <div className="shipment-warehouse-field">
+        <input name="shipmentItemId" type="hidden" value={item.id} />
+        <SearchableSelect
+          label="출고 창고"
+          ariaLabel={`${item.code} 출고 창고`}
+          name="shipmentItemWarehouse"
+          options={shipmentWarehouseOptions([sourceItem])}
+          placeholder="창고명 또는 코드 검색"
+          required
+          showAllWhenSelected
+          value={warehouseSelection}
+          onChange={(nextWarehouse) => {
+            setWarehouseSelection(nextWarehouse);
+            if (!nextWarehouse || nextWarehouse === warehouse) return;
+            const [nextItem] = allocationItemsForShipmentDate([sourceItem], shipmentDate, { [item.id]: nextWarehouse });
+            setQuantities(Object.fromEntries(nextItem.lots.map((lot) => [lot.id, lot.recommendedQuantity])));
+            onWarehouseChange(nextWarehouse, recommendedTotals([nextItem])[item.id]);
+          }}
+        />
       </div>
       <div className="allocation-item-status">
         <small className={allocationState.className}>
@@ -132,7 +202,7 @@ function AllocationItemEditor({
         </thead>
         <tbody>
           {item.lots.map((lot) => <tr className={(quantities[lot.id] ?? 0) > 0 ? "allocation-selected-row" : undefined} key={lot.id}>
-            <td>{lot.lotNo}<input name="lotId" type="hidden" value={lot.lotId} /><input name="warehouse" type="hidden" value={lot.warehouse} /></td>
+            <td>{lot.lotNo}<input name="allocationItemId" type="hidden" value={item.id} /><input name="lotId" type="hidden" value={lot.lotId} /><input name="warehouse" type="hidden" value={lot.warehouse} /></td>
             <td><span className="warehouse-label">{lot.warehouseName}</span></td>
             <td>{lot.receivedDate}</td>
             <td>{lot.expirationDate}</td>
@@ -175,15 +245,16 @@ function AllocationItemEditor({
   </section>;
 }
 
-export function ShipmentAllocationDialog({ order }: { order: ShipmentOrderRow }) {
-  const items = order.allocationItems ?? [];
+export function ShipmentAllocationDialog({ order, today }: { order: ShipmentOrderRow; today: string }) {
+  const [shipmentDate, setShipmentDate] = useState(today);
+  const [allocationWarehouses, setAllocationWarehouses] = useState<Record<string, string>>({});
+  const sourceItems = order.allocationItems ?? [];
+  const warehouseOptions = shipmentWarehouseOptions(sourceItems);
+  const items = allocationItemsForShipmentDate(sourceItems, shipmentDate, allocationWarehouses);
   const { alert, confirm } = useConfirmationDialog();
   const confirmedSubmitRef = useRef(false);
   const [allocatedByItem, setAllocatedByItem] = useState<Record<string, number>>(
-    () => Object.fromEntries(items.map((item) => [
-      item.id,
-      item.lots.reduce((total, lot) => total + lot.recommendedQuantity, 0)
-    ]))
+    () => recommendedTotals(items)
   );
   const isPartialShipment = items.some(
     (item) => (allocatedByItem[item.id] ?? 0) < item.quantity
@@ -201,7 +272,8 @@ export function ShipmentAllocationDialog({ order }: { order: ShipmentOrderRow })
       return;
     }
 
-    const shipmentMemo = String(new FormData(form).get("shipmentMemo") ?? "");
+    const formData = new FormData(form);
+    const shipmentMemo = String(formData.get("shipmentMemo") ?? "");
     const error = shipmentPreflightError(items, allocatedByItem, shipmentMemo);
 
     if (error) {
@@ -209,9 +281,18 @@ export function ShipmentAllocationDialog({ order }: { order: ShipmentOrderRow })
       return;
     }
 
+    const quantities = formData.getAll("quantity");
+    const allocationItemIds = formData.getAll("allocationItemId");
+    const warehouses = formData.getAll("warehouse");
+    const warehouseSummary = items.flatMap((item) => {
+      const allocatedWarehouses = [...new Set(warehouses
+        .filter((_, index) => allocationItemIds[index] === item.id && Number(quantities[index]) > 0)
+        .map((warehouse) => warehouseOptions.find((option) => option.id === warehouse)?.label ?? String(warehouse)))];
+      return allocatedWarehouses.length ? [`${item.code}: ${allocatedWarehouses.join(", ")}`] : [];
+    });
     const confirmed = await confirm({
       confirmLabel: "출고 확정",
-      message: "표시된 LOT와 수량으로 출고를 확정하시겠습니까? 부족분은 재주문으로 생성됩니다.",
+      message: `실제 출고일 ${shipmentDate}, 품목별 출고 창고 ${warehouseSummary.join(" / ")}의 표시된 LOT와 수량으로 출고를 확정하시겠습니까? 부족분은 재주문으로 생성됩니다.`,
       title: "출고를 확정할까요?"
     });
     if (confirmed) {
@@ -233,11 +314,32 @@ export function ShipmentAllocationDialog({ order }: { order: ShipmentOrderRow })
       <form action={confirmShipment} className="shipment-allocation-form" onSubmit={handleSubmit}>
         <input name="orderId" type="hidden" value={order.id} />
         <div className="shipment-allocation-workspace">
-          <p className="allocation-intro">활성 창고의 재고를 유통기한이 빠른 순서로 기본 배정합니다. 다른 제조번호나 창고를 사용하려면 ‘이 제조번호 선택’을 누르거나 출고 수량을 직접 조정하세요. 출고하지 못한 부족분은 별도 재주문으로 자동 생성됩니다.</p>
-          {items.map((item) => (
+          <p className="allocation-intro">품목마다 출고 창고를 검색하여 선택하세요. 같은 품목을 여러 창고에서 출고하려면 해당 품목의 ‘전체 창고’를 선택하세요. 유통기한이 빠른 순서로 기본 배정하며, 부족분은 별도 재주문으로 생성됩니다.</p>
+          <label className="shipment-date-field">
+            <span>실제 출고일 <small>출고일 변경 시 LOT 배정안이 다시 계산됩니다.</small></span>
+            <input
+              type="date"
+              name="shipmentDate"
+              value={shipmentDate}
+              max={today}
+              required
+              onChange={(event) => {
+                const date = event.currentTarget.value;
+                setShipmentDate(date);
+                setAllocatedByItem(recommendedTotals(allocationItemsForShipmentDate(sourceItems, date, allocationWarehouses)));
+              }}
+            />
+          </label>
+          {sourceItems.map((item) => (
             <AllocationItemEditor
-              item={item}
-              key={item.id}
+              sourceItem={item}
+              shipmentDate={shipmentDate}
+              warehouse={allocationWarehouses[item.id] ?? ALL_SHIPMENT_WAREHOUSES}
+              key={`${item.id}:${shipmentDate}`}
+              onWarehouseChange={(warehouse, quantity) => {
+                setAllocationWarehouses((current) => ({ ...current, [item.id]: warehouse }));
+                setAllocatedByItem((current) => ({ ...current, [item.id]: quantity }));
+              }}
               onAllocatedQuantityChange={(quantity) => {
                 setAllocatedByItem((current) => ({ ...current, [item.id]: quantity }));
               }}

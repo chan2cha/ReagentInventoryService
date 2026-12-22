@@ -6,6 +6,9 @@ export type WarehouseOption = {
   name: string;
 };
 
+/** A shipment can use stock from every active warehouse when this option is selected. */
+export const ALL_SHIPMENT_WAREHOUSES = "__ALL_WAREHOUSES__";
+
 export const DEFAULT_WAREHOUSES: readonly WarehouseOption[] = [
   { code: "FINISHED_GOODS", name: "완제품" },
   { code: "SAMPLE", name: "검체" },

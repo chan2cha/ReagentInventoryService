@@ -11,6 +11,7 @@ export type SearchableSelectOption = {
 };
 
 type SearchableSelectProps = {
+  ariaLabel?: string;
   className?: string;
   disabled?: boolean;
   excludedIds?: readonly string[];
@@ -20,6 +21,7 @@ type SearchableSelectProps = {
   options: readonly SearchableSelectOption[];
   placeholder: string;
   required?: boolean;
+  showAllWhenSelected?: boolean;
   value: string;
 };
 
@@ -54,6 +56,7 @@ export function filterSearchableOptions(
 }
 
 export function SearchableSelect({
+  ariaLabel,
   className,
   disabled = false,
   excludedIds = [],
@@ -63,6 +66,7 @@ export function SearchableSelect({
   options,
   placeholder,
   required = false,
+  showAllWhenSelected = false,
   value
 }: SearchableSelectProps) {
   const generatedId = useId();
@@ -75,9 +79,10 @@ export function SearchableSelect({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [validationMessage, setValidationMessage] = useState("");
+  const searchQuery = showAllWhenSelected && selectedOption?.label === query ? "" : query;
   const filteredOptions = useMemo(
-    () => filterSearchableOptions(options, query, excludedIds),
-    [excludedIds, options, query]
+    () => filterSearchableOptions(options, searchQuery, excludedIds),
+    [excludedIds, options, searchQuery]
   );
   const activeOption = filteredOptions[Math.min(activeIndex, Math.max(filteredOptions.length - 1, 0))] ?? null;
   const invalidSelectionMessage = `${label} 검색 결과에서 항목을 선택하세요.`;
@@ -119,6 +124,7 @@ export function SearchableSelect({
         <div className="searchable-select-control">
           <Search aria-hidden="true" size={17} />
           <input
+            aria-label={ariaLabel}
             aria-activedescendant={open && activeOption ? `${listboxId}-${activeOption.id}` : undefined}
             aria-autocomplete="list"
             aria-controls={listboxId}
@@ -138,7 +144,10 @@ export function SearchableSelect({
               if (value) onChange("");
               setInputValidity(nextQuery.trim() ? invalidSelectionMessage : "");
             }}
-            onFocus={() => setOpen(true)}
+            onFocus={(event) => {
+              setOpen(true);
+              if (showAllWhenSelected && selectedOption?.label === query) event.currentTarget.select();
+            }}
             onInvalid={(event) => {
               if (!value) {
                 event.currentTarget.setCustomValidity(invalidSelectionMessage);
@@ -176,7 +185,7 @@ export function SearchableSelect({
           />
           {query ? (
             <button
-              aria-label={`${label} 선택 지우기`}
+              aria-label={`${ariaLabel ?? label} 선택 지우기`}
               className="searchable-select-clear"
               disabled={disabled}
               onClick={clearSelection}

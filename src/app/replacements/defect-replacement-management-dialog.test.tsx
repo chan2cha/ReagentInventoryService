@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./actions", () => ({
-  deleteDefectReplacement: "/replacements/defect/delete",
+  cancelReplacement: "/replacements/cancel",
   updateDefectReplacement: "/replacements/defect/update"
 }));
 vi.mock("../submit-button", () => ({
@@ -40,14 +40,14 @@ describe("DefectReplacementManagementDialog", () => {
       }}
     />);
 
-    expect(markup).toContain("제품 하자 교환 수정 및 삭제");
+    expect(markup).toContain("제품 하자 교환 수정 및 취소");
     expect(markup).toContain('name="replacementId" value="replacement-1"');
     expect(markup).toContain('name="shipmentItemId" value="shipment-item-1"');
     expect(markup).toContain('name="quantity"');
     expect(markup).toContain('max="3"');
     expect(markup).toContain('name="reason"');
-    expect(markup).toContain('name="deleteReason"');
+    expect(markup).toContain('action="/replacements/cancel"');
     expect(markup).toContain("수정 저장");
-    expect(markup).toContain("삭제");
+    expect(markup).toContain("취소");
   });
 });

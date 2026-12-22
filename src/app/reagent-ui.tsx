@@ -10,6 +10,7 @@ import {
   Gauge,
   History,
   KeyRound,
+  LogOut,
   PackageCheck,
   PackagePlus,
   ScrollText,
@@ -25,6 +26,7 @@ import type { StockMovementLabel } from "@/domain/stock-movement-presentation";
 import { ProgressLink } from "./progress-link";
 import { formatSidebarBadge, getSidebarData } from "./sidebar-data";
 import { SubmitButton } from "./submit-button";
+import { SidebarModeControl, SidebarNavLink, SidebarShell } from "./sidebar-shell";
 import {
   dashboard,
   findAllergen,
@@ -45,6 +47,7 @@ type ShellProps = {
   description: string;
   action?: string;
   actionHref?: ActionRoute;
+  headerActions?: React.ReactNode;
   children: React.ReactNode;
 };
 
@@ -102,7 +105,7 @@ const roleLabels = {
   VIEWER: "조회"
 };
 
-export async function AppShell({ active, title, description, action, actionHref, children }: ShellProps) {
+export async function AppShell({ active, title, description, action, actionHref, headerActions, children }: ShellProps) {
   const user = await requireUser();
 
   if (user.mustChangePassword && active !== "/account/password") {
@@ -116,15 +119,19 @@ export async function AppShell({ active, title, description, action, actionHref,
   const replacementCandidateBadge = formatSidebarBadge(sidebarData.replacementCandidates);
 
   return (
-    <div className="app-shell">
+    <SidebarShell sidebar={
       <aside className="app-sidebar">
-        <ProgressLink className="brand-block" href="/">
-          <Image alt="신영로파마" height={48} priority src="/logo.png" width={177} />
-          <span>
-            <strong>시약 재고 관리 시스템</strong>
-            <small>SHINYOUNG Lofarma</small>
-          </span>
-        </ProgressLink>
+        <div className="sidebar-heading">
+          <SidebarModeControl className="sidebar-attached-mode-switch" />
+          <ProgressLink className="brand-block" href="/" aria-label="신영로파마 시약 재고 관리 시스템" title="업무 현황">
+            <Image alt="신영로파마" className="sidebar-brand-full" height={48} priority src="/logo.png" width={177} />
+            <Image alt="" className="sidebar-brand-compact" height={36} src="/pwa-icon-192.png" width={36} />
+            <span>
+              <strong>시약 재고 관리 시스템</strong>
+              <small>SHINYOUNG Lofarma</small>
+            </span>
+          </ProgressLink>
+        </div>
 
         <nav className="side-nav" aria-label="메뉴">
           {navGroups.map((group) => {
@@ -139,13 +146,15 @@ export async function AppShell({ active, title, description, action, actionHref,
                   {visibleItems.map((item) => {
                     const Icon = item.icon;
                     return (
-                      <ProgressLink
+                      <SidebarNavLink
                         className={item.href === active ? "active" : ""}
                         href={item.href as never}
                         key={item.href}
+                        label={item.label}
+                        aria-current={item.href === active ? "page" : undefined}
                       >
                         <span className="nav-mark"><Icon aria-hidden="true" size={17} strokeWidth={2} /></span>
-                        <span>{item.label}</span>
+                        <span className="nav-link-label">{item.label}</span>
                         {item.href === "/shipments" && pendingShipmentBadge ? (
                           <em aria-label={`출고 대기 ${sidebarData.pendingShipments}건`} title={`출고 대기 ${sidebarData.pendingShipments}건`}>
                             {pendingShipmentBadge}
@@ -156,7 +165,7 @@ export async function AppShell({ active, title, description, action, actionHref,
                             {replacementCandidateBadge}
                           </em>
                         ) : null}
-                      </ProgressLink>
+                      </SidebarNavLink>
                     );
                   })}
                 </div>
@@ -173,11 +182,12 @@ export async function AppShell({ active, title, description, action, actionHref,
           </span>
           <form action={logout}>
             <SubmitButton className="logout-button" pendingLabel="로그아웃 중...">
-              로그아웃
+              <LogOut aria-hidden="true" size={16} /><span className="sidebar-logout-label">로그아웃</span>
             </SubmitButton>
           </form>
         </div>
       </aside>
+    }>
 
       <main className="app-main">
         <header className="page-header">
@@ -190,10 +200,11 @@ export async function AppShell({ active, title, description, action, actionHref,
             <ProgressLink className="primary-button" href={actionHref as never}>{action}</ProgressLink>
           ) : null}
           {action && !actionHref ? <button className="primary-button" type="button">{action}</button> : null}
+          {headerActions ? <div className="page-header-actions">{headerActions}</div> : null}
         </header>
         <div className="page-content">{children}</div>
       </main>
-    </div>
+    </SidebarShell>
   );
 }
 
