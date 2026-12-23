@@ -12,11 +12,13 @@ vi.mock("../../submit-button", () => ({
   SubmitButton: ({
     children,
     pendingLabel: _pendingLabel,
+    confirmMessage,
     ...props
   }: ButtonHTMLAttributes<HTMLButtonElement> & {
     children: ReactNode;
     pendingLabel?: string;
-  }) => <button type="submit" {...props}>{children}</button>
+    confirmMessage?: string;
+  }) => <button type="submit" data-confirm={confirmMessage} {...props}>{children}</button>
 }));
 
 import { OrderForm } from "./order-form";
@@ -43,5 +45,6 @@ describe("OrderForm", () => {
     expect(markup).toMatch(/type="hidden" name="allergenId" value=""/);
     expect(markup.indexOf('name="allergenId"')).toBeLessThan(markup.indexOf('name="quantity"'));
     expect(markup).toContain('name="image"');
+    expect(markup).toContain("주문을 등록하시겠습니까?");
   });
 });

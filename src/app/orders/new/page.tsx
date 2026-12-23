@@ -2,16 +2,18 @@ import { requirePageRole } from "@/lib/auth";
 import { AppShell, Panel } from "../../reagent-ui";
 import { OrderForm } from "./order-form";
 import { getOrderFormData } from "./order-form-data";
+import { getOrderSets } from "../../order-sets/data";
 import { FlashMessage } from "@/app/flash-message";
 import { getFlashMessage } from "@/lib/flash-message";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewOrderPage() {
-  const [{ clients, allergens }, flash] = await Promise.all([
+  await requirePageRole(["ADMIN", "ORDER_MANAGER"]);
+  const [{ clients, allergens }, flash, sets] = await Promise.all([
     getOrderFormData(),
     getFlashMessage(),
-    requirePageRole(["ADMIN", "ORDER_MANAGER"])
+    getOrderSets(true, true)
   ]);
   const canSubmit = clients.length > 0 && allergens.length > 0;
 
@@ -24,7 +26,7 @@ export default async function NewOrderPage() {
       <div className="form-layout">
         <Panel title="주문 정보" note="최신 정보">
           <FlashMessage form value={flash} />
-          <OrderForm allergens={allergens} clients={clients} />
+          <OrderForm allergens={allergens} clients={clients} sets={sets} />
         </Panel>
 
         <Panel title="등록 기준">

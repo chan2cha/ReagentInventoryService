@@ -44,6 +44,9 @@ describe("create order action", () => {
     data.set("memo", "수동 주문");
     for (const [allergenId, quantity] of [
       ["allergen-1", "7"],
+      ["unfinished", ""],
+      ["", "8"],
+      ["", ""],
       ["allergen-2", "2"],
       ["allergen-3", "3"]
     ]) {

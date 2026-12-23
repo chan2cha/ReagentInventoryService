@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { DialogFrame } from "../dialog-frame";
 import { SubmitButton } from "../submit-button";
 import { confirmProactiveReplacement, excludeProactiveReplacement } from "./actions";
@@ -9,6 +10,7 @@ type Candidate = Awaited<ReturnType<typeof getReplacementData>>["candidates"][nu
 
 function ReplacementCandidateDialog({ row, exclude = false }: { row: Candidate; exclude?: boolean }) {
   const label = exclude ? "교환 제외" : "교환 확정";
+  const [quantity, setQuantity] = useState(String(row.remainingQuantity));
   return <DialogFrame
     className="replacement-defect-dialog"
     eyebrow="REPLACEMENT REVIEW"
@@ -28,7 +30,8 @@ function ReplacementCandidateDialog({ row, exclude = false }: { row: Candidate; 
       </div>
       <label>
         <span>{exclude ? "제외 수량" : "교환 수량"}</span>
-        <input name="quantity" type="number" min={1} max={row.remainingQuantity} step={1} defaultValue={row.remainingQuantity} required />
+        <input name="quantity" type="number" min={1} max={row.remainingQuantity} step={1} value={quantity}
+          onChange={event => setQuantity(event.target.value)} required />
       </label>
       <label>
         <span>{label} 사유</span>
@@ -37,7 +40,8 @@ function ReplacementCandidateDialog({ row, exclude = false }: { row: Candidate; 
       <p className="replacement-defect-dialog-note">{exclude ? "입력한 수량만 교환 확인 대상에서 제외됩니다. 남은 수량은 계속 확인할 수 있습니다." : "확정한 수량은 교환 출고 대기로 등록됩니다. 실제 출고 단계에서 재고가 차감됩니다."}</p>
       <div className="form-actions">
         <button className="secondary-button" data-dialog-close type="button">닫기</button>
-        <SubmitButton className={exclude ? "primary-button danger" : "primary-button"} pendingLabel="처리 중...">{label}</SubmitButton>
+        <SubmitButton className={exclude ? "primary-button danger" : "primary-button"} pendingLabel="처리 중..."
+          confirmMessage={`${row.clientName} · ${row.allergenName} (제조번호 ${row.lotNo}) ${quantity}개를 ${exclude ? "교환 대상에서 제외" : "교환 확정"}하시겠습니까?`}>{label}</SubmitButton>
       </div>
     </form>
   </DialogFrame>;
@@ -45,7 +49,7 @@ function ReplacementCandidateDialog({ row, exclude = false }: { row: Candidate; 
 
 export function ReplacementCandidateActions({ row }: { row: Candidate }) {
   return <div className="table-actions">
-    <ReplacementCandidateDialog row={row} />
-    <ReplacementCandidateDialog row={row} exclude />
+    <ReplacementCandidateDialog key={`confirm-${row.remainingQuantity}`} row={row} />
+    <ReplacementCandidateDialog key={`exclude-${row.remainingQuantity}`} row={row} exclude />
   </div>;
 }

@@ -61,7 +61,8 @@ export function ReplacementManagementDialog({ row, today, canCancel, minimumShel
         <div className="management-readonly-field"><strong>원출고 품목</strong><span>{row.allergenCode} · {row.originalLotNo}</span></div>
         <label>확정 수량<input name="quantity" type="number" min={1} max={row.remainingQuantity + row.quantity} defaultValue={row.quantity} required /></label>
         <label className="wide">교환 사유<textarea name="reason" maxLength={500} defaultValue={row.reason ?? ""} required={row.origin === "PRODUCT_DEFECT"} /></label>
-        <div className="form-actions"><button className="secondary-button" type="button" data-dialog-close>닫기</button><SubmitButton className="primary-button">수정 저장</SubmitButton></div>
+        <div className="form-actions"><button className="secondary-button" type="button" data-dialog-close>닫기</button><SubmitButton className="primary-button"
+          confirmMessage={`${row.replacementNo} 교환 내역을 수정하시겠습니까?`}>수정 저장</SubmitButton></div>
       </form> : row.status === "COMPLETED" ? <form action={updateCompletedReplacement} className="entry-form compact-entry-form">
         <input type="hidden" name="replacementId" value={row.id} />
         <label>실제 교환 출고일<input name="shipmentDate" type="date" min={row.shipmentDate} max={today} required value={date} onChange={(event) => setDate(event.target.value)} /></label>

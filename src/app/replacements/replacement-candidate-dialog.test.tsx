@@ -2,7 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./actions", () => ({ confirmProactiveReplacement: "/confirm", excludeProactiveReplacement: "/exclude" }));
-vi.mock("../submit-button", () => ({ SubmitButton: ({ children }: { children: React.ReactNode }) => <button type="submit">{children}</button> }));
+vi.mock("../submit-button", () => ({
+  SubmitButton: ({ children, confirmMessage }: { children: React.ReactNode; confirmMessage: string }) =>
+    <button type="submit" data-confirm={confirmMessage}>{children}</button>
+}));
 
 import { ReplacementCandidateActions } from "./replacement-candidate-dialog";
 
@@ -18,6 +21,8 @@ describe("ReplacementCandidateActions", () => {
     expect(markup.match(/name="quantity"/g)).toHaveLength(2);
     expect(markup.match(/name="reason"/g)).toHaveLength(2);
     expect(markup.match(/max="7"/g)).toHaveLength(2);
+    expect(markup).toContain("난백 (제조번호 LOT-1) 7개를 교환 확정하시겠습니까?");
+    expect(markup).toContain("난백 (제조번호 LOT-1) 7개를 교환 대상에서 제외하시겠습니까?");
     expect(markup).toContain("입력한 수량만 교환 확인 대상에서 제외됩니다.");
   });
 });

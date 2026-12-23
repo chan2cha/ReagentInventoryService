@@ -34,15 +34,11 @@ export async function createOrder(formData: FormData) {
       allergenIds.map((allergenId, index) => ({
         allergenId,
         quantity: quantities[index] ?? ""
-      }))
+      })).filter(item => item.allergenId && item.quantity)
     );
   } catch (error) {
     if (error instanceof Error && error.message === "ORDER_ITEM_REQUIRED") {
       return fail("주문 품목을 1개 이상 입력하세요.");
-    }
-
-    if (error instanceof Error && error.message === "ORDER_ITEM_ALLERGEN_REQUIRED") {
-      return fail("모든 주문 품목의 시약을 선택하세요.");
     }
 
     if (error instanceof Error && error.message === "ORDER_ITEM_QUANTITY_INVALID") {

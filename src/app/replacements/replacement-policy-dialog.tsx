@@ -27,7 +27,7 @@ export function ReplacementPolicyDialog({
         <label><span>유통기한 교환품 최소 잔여 유통기한</span><span className="policy-number-input"><input aria-label="유통기한 교환품 최소 잔여 유통기한" defaultValue={minimumDeliveryShelfDays} min={1} max={3650} name="minimumDeliveryShelfDays" required type="number" /><em>일</em></span></label>
         <div className="form-actions">
           <button className="secondary-button" data-dialog-close type="button">취소</button>
-          <SubmitButton className="primary-button" pendingLabel="저장 중...">저장</SubmitButton>
+          <SubmitButton className="primary-button" pendingLabel="저장 중..." confirmMessage="입력한 교환 기준을 저장하시겠습니까?">저장</SubmitButton>
         </div>
       </form>
     </RegistrationDialog>

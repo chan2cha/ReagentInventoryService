@@ -21,6 +21,7 @@ type SearchableSelectProps = {
   options: readonly SearchableSelectOption[];
   placeholder: string;
   required?: boolean;
+  ignoreUnselectedQuery?: boolean;
   showAllWhenSelected?: boolean;
   value: string;
 };
@@ -66,6 +67,7 @@ export function SearchableSelect({
   options,
   placeholder,
   required = false,
+  ignoreUnselectedQuery = false,
   showAllWhenSelected = false,
   value
 }: SearchableSelectProps) {
@@ -88,8 +90,9 @@ export function SearchableSelect({
   const invalidSelectionMessage = `${label} 검색 결과에서 항목을 선택하세요.`;
 
   function setInputValidity(message: string) {
-    inputRef.current?.setCustomValidity(message);
-    setValidationMessage(message);
+    const validity = ignoreUnselectedQuery ? "" : message;
+    inputRef.current?.setCustomValidity(validity);
+    setValidationMessage(validity);
   }
 
   function selectOption(option: SearchableSelectOption) {

@@ -5,6 +5,7 @@ import {
   Building2,
   Warehouse,
   ClipboardList,
+  Layers,
   FileSpreadsheet,
   FlaskConical,
   Gauge,
@@ -51,7 +52,7 @@ type ShellProps = {
   children: React.ReactNode;
 };
 
-type AppRoute = "/" | "/lots" | "/receiving" | "/receivings" | "/orders" | "/shipments" | "/replacements" | "/clients" | "/allergens" | "/warehouses" | "/movements" | "/exports" | "/audit" | "/users" | "/account/password" | "/access-denied";
+type AppRoute = "/" | "/lots" | "/receiving" | "/receivings" | "/orders" | "/order-sets" | "/shipments" | "/replacements" | "/clients" | "/allergens" | "/warehouses" | "/movements" | "/exports" | "/audit" | "/users" | "/account/password" | "/access-denied";
 type ActionRoute = AppRoute | "/orders/new";
 
 type NavItem = { href: AppRoute; label: string; icon: LucideIcon; capability?: Capability };
@@ -75,6 +76,7 @@ const navGroups: NavGroup[] = [
     label: "주문·출고",
     items: [
       { href: "/orders", label: "주문 관리", icon: ClipboardList },
+      { href: "/order-sets", label: "세트 등록", icon: Layers, capability: "ORDER_WRITE" },
       { href: "/shipments", label: "출고 처리", icon: PackageCheck },
       { href: "/replacements", label: "사후 관리", icon: RefreshCw, capability: "SHIPMENT_WRITE" }
     ]

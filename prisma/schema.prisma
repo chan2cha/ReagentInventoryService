@@ -126,8 +126,28 @@ model Allergen {
   updatedAt  DateTime     @updatedAt
   lots       ReagentLot[]
   orderItems OrderItem[]
+  orderSetItems OrderSetItem[]
 
   @@index([name])
+}
+
+model OrderSet {
+  id       String         @id @default(cuid())
+  name     String         @unique
+  isActive Boolean        @default(true)
+  items    OrderSetItem[]
+}
+
+model OrderSetItem {
+  orderSetId String
+  allergenId String
+  quantity   Int
+  position   Int
+  orderSet   OrderSet @relation(fields: [orderSetId], references: [id], onDelete: Cascade)
+  allergen   Allergen @relation(fields: [allergenId], references: [id])
+
+  @@id([orderSetId, allergenId])
+  @@index([allergenId])
 }
 
 model ReagentLot {

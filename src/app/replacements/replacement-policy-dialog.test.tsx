@@ -7,11 +7,13 @@ vi.mock("../submit-button", () => ({
   SubmitButton: ({
     children,
     pendingLabel: _pendingLabel,
+    confirmMessage,
     ...props
   }: ButtonHTMLAttributes<HTMLButtonElement> & {
     children: ReactNode;
     pendingLabel?: string;
-  }) => <button type="submit" {...props}>{children}</button>
+    confirmMessage?: string;
+  }) => <button type="submit" data-confirm={confirmMessage} {...props}>{children}</button>
 }));
 
 import { ReplacementPolicyDialog } from "./replacement-policy-dialog";

@@ -106,7 +106,8 @@ export function DefectReplacementManagementDialog({
         /></label>
         <div className="form-actions wide">
           <button className="secondary-button" data-dialog-close type="button">닫기</button>
-          <SubmitButton className="primary-button" pendingLabel="저장 중...">수정 저장</SubmitButton>
+          <SubmitButton className="primary-button" pendingLabel="저장 중..."
+            confirmMessage={`${replacement.replacementNo} 제품 하자 교환 내역을 수정하시겠습니까?`}>수정 저장</SubmitButton>
         </div>
       </form>
       <form action={cancelReplacement} className="management-delete-form">
