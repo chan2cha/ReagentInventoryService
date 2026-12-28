@@ -104,6 +104,7 @@ export default async function OrdersPage({
           />
         ) : null}
       </div>
+      <div className="shipment-page-grid order-list">
       <Panel title="주문 목록" note={`${orderSourceLabel(orderRows)} · 최근 주문 우선`}>
         <Table>
           <thead>
@@ -121,25 +122,25 @@ export default async function OrdersPage({
           </thead>
           <tbody>
             {orderRows.map((order) => (
-              <tr key={order.id}>
-                <td>{order.orderNo}</td>
-                <td>
+              <tr key={order.id} className="shipment-row">
+                <td className="shipment-row-number">{order.orderNo}</td>
+                <td className="shipment-row-client">
                   <span className="stacked">
                     <strong>{order.clientName}</strong>
                     <small>{order.clientManager}</small>
                   </span>
                 </td>
-                <td>{formatDate(order.orderDate)}</td>
-                <td>{order.processorName}</td>
-                <td>
+                <td className="shipment-row-date">{formatDate(order.orderDate)}</td>
+                <td className="shipment-row-processor">{order.processorName}</td>
+                <td className="shipment-row-items">
                   <ItemQuantitySummary
                     dialogSubtitle={order.orderNo}
                     items={order.itemDetails}
-                    summarizeAt={3}
+                    previewCount={4}
                   />
                 </td>
-                <td>{order.memo}</td>
-                <td>
+                <td className="shipment-order-memo">{order.memo}</td>
+                <td className={order.image ? "order-attachment" : "order-attachment-empty"}>
                   {order.image ? (
                     <span className="stacked">
                       <small>{order.image.fileName} · {Math.ceil(order.image.byteSize / 1024)} KB</small>
@@ -155,8 +156,8 @@ export default async function OrdersPage({
                     </span>
                   ) : "-"}
                 </td>
-                <td><StatusBadge status={order.status} /></td>
-                {canWrite ? <td>{order.canEdit && order.source === "database" ? (
+                <td className="shipment-row-status"><StatusBadge status={order.status} /></td>
+                {canWrite ? <td className="shipment-row-actions">{order.canEdit && order.source === "database" ? (
                   <OrderManagementDialog
                     allergens={editOptions.allergens}
                     clients={editOptions.clients}
@@ -169,6 +170,7 @@ export default async function OrdersPage({
         </Table>
         <Pagination page={data.page} pathname="/orders" preserve={{ q: params?.q, searchBy, status, from, to }} total={data.total} totalPages={data.totalPages} />
       </Panel>
+      </div>
     </AppShell>
   );
 }

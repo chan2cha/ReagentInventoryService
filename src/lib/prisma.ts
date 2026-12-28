@@ -36,6 +36,14 @@ function createPrismaClient() {
   if (!connectionString) {
     throw new Error("DATABASE_URL 환경변수가 설정되지 않았습니다.");
   }
+  if (process.env.APP_ENV === "local-qa") {
+    const target = new URL(connectionString);
+    if (target.protocol !== "postgresql:" || target.host !== "127.0.0.1:55432" ||
+        !/^\/reagent_qa_\d{17}_[a-f0-9]{8}$/.test(target.pathname) ||
+        target.username !== target.pathname.slice(1) || target.search || target.hash) {
+      throw new Error("QA에서는 지정된 로컬 테스트 DB만 사용할 수 있습니다.");
+    }
+  }
 
   const adapter = new PrismaPg({
     connectionString,

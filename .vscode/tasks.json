@@ -1,0 +1,28 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Start local PostgreSQL",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-File", "${workspaceFolder}\\.vscode\\start-local-db.ps1"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Sync local Prisma",
+      "dependsOn": "Start local PostgreSQL",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-File", "${workspaceFolder}\\.vscode\\sync-local-prisma.ps1"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}

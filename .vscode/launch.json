@@ -1,0 +1,25 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "QA | 운영 백업으로 로컬 테스트 (3100)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm.cmd run qa:start",
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Start local PostgreSQL",
+      "env": { "PATH": "${env:APPDATA}\\fnm\\aliases\\default;${env:PATH}" }
+    },
+    {
+      "name": "Next.js: Local development",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm.cmd run dev -- --hostname 127.0.0.1 --port 3000",
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Sync local Prisma",
+      "env": {
+        "PATH": "${env:APPDATA}\\fnm\\aliases\\default;${env:PATH}"
+      }
+    }
+  ]
+}

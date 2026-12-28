@@ -15,12 +15,14 @@ type DialogFrameProps = {
   triggerDisabled?: boolean;
   triggerClassName?: string;
   triggerLabel: string;
+  onClose?: () => void;
 };
 
 export function DialogFrame({
   children,
   className,
   eyebrow,
+  onClose,
   showPlus = true,
   subtitle,
   title,
@@ -49,6 +51,7 @@ export function DialogFrame({
       aria-labelledby={titleId}
       className={["registration-dialog", className].filter(Boolean).join(" ")}
       id={dialogId}
+      onClose={onClose}
       onClick={(event) => {
         const target = event.target;
         if (target === event.currentTarget || (target instanceof Element && target.closest("[data-dialog-close]"))) {

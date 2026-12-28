@@ -1026,6 +1026,127 @@ a {
 .client-edit-dialog, .client-create-dialog { max-width:520px; }
 
 .registration-dialog.order-management-dialog { max-width: 820px; }
+.shipment-page-grid .panel > .table-wrap { container: shipment-list / inline-size; }
+.shipment-page-grid .shipment-row-items { min-width: 275px; }
+.shipment-page-grid .shipment-row-items .item-quantity-summary { gap: 4px; }
+.shipment-page-grid .shipment-row-items .item-quantity-summary > span {
+  min-height: 24px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.shipment-page-grid .shipment-row-items :is(strong, b) { padding: 3px 5px; }
+.shipment-page-grid .shipment-row-items b { white-space: nowrap; }
+.shipment-page-grid .shipment-row > td { padding: 9px 8px; }
+.shipment-page-grid :is(.shipment-row-number, .shipment-row-date) { white-space: nowrap; }
+.shipment-page-grid .panel > .table-wrap > table > thead th { padding-inline: 8px; }
+@container shipment-list (max-width: 1190px) {
+  .order-list .order-attachment-empty { display: none; }
+  .order-list .order-attachment { grid-column: 1 / -1; }
+  .order-list .order-attachment .stacked { display: flex; align-items: center; gap: 8px; }
+  .order-list .order-attachment a { flex-shrink: 0; }
+  .shipment-page-grid .panel > .table-wrap > table { min-width: 0; }
+  .shipment-page-grid .panel > .table-wrap > table > thead { display: none; }
+  .shipment-page-grid .shipment-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+    grid-template-areas:
+      "client number date status actions"
+      "items items items items actions"
+      "memo memo processor processor actions";
+    gap: 6px 14px;
+    align-items: center;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .shipment-history-list .shipment-row {
+    grid-template-areas:
+      "client number date status actions"
+      "items items items items actions"
+      "memo registered processor processor actions";
+  }
+  .shipment-history-list .shipment-row-date::before { content: "출고일 · "; }
+  .shipment-history-list .shipment-row-registered { grid-area: registered; white-space: nowrap; }
+  .shipment-history-list .shipment-row-registered::before { content: "전산 등록 · "; }
+  .shipment-page-grid .shipment-row > td { padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  .shipment-page-grid .shipment-row-client { grid-area: client; }
+  .shipment-page-grid .shipment-row-client small { display: inline; margin-left: 8px; }
+  .shipment-page-grid .shipment-row-client strong { display: inline; }
+  .shipment-page-grid .shipment-row-number { grid-area: number; }
+  .shipment-page-grid .shipment-row-date { grid-area: date; }
+  .shipment-page-grid .shipment-row-processor { grid-area: processor; justify-self: end; }
+  .shipment-page-grid .shipment-row-processor::before { content: "처리자 · "; }
+  .shipment-page-grid .shipment-row-items { grid-area: items; }
+  .shipment-page-grid .shipment-row-status { grid-area: status; }
+  .shipment-page-grid .shipment-row-actions { grid-area: actions; }
+  .shipment-page-grid .shipment-row-origin { display: none; }
+  .shipment-page-grid .shipment-order-memo { grid-area: memo; max-width: none; }
+  .shipment-page-grid .shipment-row > :is(.shipment-order-memo, .shipment-row-processor, .shipment-row-date, .shipment-row-registered) {
+    font-size: 12px;
+    color: var(--muted);
+  }
+}
+@container shipment-list (max-width: 640px) {
+  .shipment-page-grid .shipment-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "client client status"
+      "number date date"
+      "items items items"
+      "memo memo memo"
+      "processor actions actions";
+    gap: 6px;
+    padding: 10px;
+  }
+  .shipment-history-list .shipment-row {
+    grid-template-areas:
+      "client client status"
+      "number date date"
+      "items items items"
+      "memo memo memo"
+      "registered registered registered"
+      "processor actions actions";
+  }
+  .shipment-page-grid .shipment-row-processor { justify-self: start; }
+  .shipment-page-grid .shipment-row-date { justify-self: end; }
+  .shipment-page-grid .shipment-row-number { white-space: normal; }
+}
+.shortage-dialog { white-space: normal; overflow-wrap: anywhere; }
+.shortage-dialog.registration-dialog header { padding: 12px 16px; }
+.shortage-dialog header .eyebrow { display: none; }
+.shortage-dialog header h2 { font-size: 18px; margin-bottom: 3px; }
+.shortage-dialog header span { color: var(--muted); font-size: 13px; }
+.shortage-dialog.registration-dialog .entry-form { padding: 12px 16px; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.shortage-info { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12px; }
+.shortage-info strong { color: var(--text-strong); }
+.shortage-reason { flex-basis: 100%; }
+.registration-dialog.shortage-dialog > .dialog-content > .entry-form > .form-actions:last-child {
+  flex-wrap: wrap;
+  margin: 0 -16px -12px;
+  bottom: -12px;
+  padding: 9px 16px;
+  gap: 6px;
+}
+.shortage-dialog .form-actions .danger:first-child { margin-right: auto; }
+.shortage-dialog .shortage-input { display: flex; flex-direction: row; align-items: center; white-space: nowrap; }
+.shortage-dialog .shortage-input input { min-width: 0; min-height: 36px; }
+.shortage-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 50px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.shortage-lines:not(:has(button)) .shortage-line { grid-template-columns: minmax(0, 1fr) 90px; }
+.shortage-heading { background: var(--surface-soft); font-size: 12px; font-weight: 700; color: var(--muted); }
+.shortage-heading span:last-child { text-align: center; }
+.shortage-line .stacked { white-space: normal; overflow-wrap: anywhere; }
+.shortage-line .stacked small { font-size: 12px; margin-top: 2px; }
+.shortage-dialog .shortage-line input { min-width: 0; min-height: 34px; padding: 5px; text-align: center; }
+@media (max-width: 540px) {
+  .shortage-line { grid-template-columns: minmax(0, 1fr) 62px 44px; gap: 4px; padding-inline: 0; }
+  .shortage-dialog .form-actions button { padding-inline: 8px; font-size: 12px; }
+}
 .registration-dialog.shipment-management-dialog {
   max-height: calc(100vh - 48px);
   max-height: calc(100dvh - 48px);

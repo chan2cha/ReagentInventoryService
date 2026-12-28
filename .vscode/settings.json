@@ -1,0 +1,6 @@
+{
+  "terminal.integrated.env.windows": {
+    "PATH": "${env:APPDATA}\\fnm\\aliases\\default;${env:PATH}"
+  },
+  "typescript.tsdk": "node_modules/typescript/lib"
+}

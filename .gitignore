@@ -4,6 +4,10 @@ out
 dist
 coverage
 .env
+.env.*
+!.env.example
+!.env.db.example
+!.env.nas.example
 .env.local
 .env.*.local
 .env.nas
@@ -16,3 +20,8 @@ deploy/nas/data/
 deploy/nas/backups/
 data/
 backups/
+*.dump
+*.dump.partial
+*.dump.json
+*.dump.comparison.json
+*.dpapi

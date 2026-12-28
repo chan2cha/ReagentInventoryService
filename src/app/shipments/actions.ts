@@ -12,6 +12,42 @@ import { processShipment, reverseShipment, updateShipmentMemo, type ShipmentAllo
 import { parseOrderImageUploads } from "@/domain/order-image";
 import { ALL_SHIPMENT_WAREHOUSES } from "@/domain/warehouse";
 import type { ShipmentCorrectionInput } from "@/domain/shipment-correction";
+import { changeShortage } from "@/services/shortage-service";
+
+const adjustedMessage = "출고예정 수량이 조정되었습니다. 원출고 수량 변경이나 삭제 전에 출고예정을 최초 부족분으로 복원하세요.";
+
+export async function manageShortage(data: FormData) {
+  const mode = formString(data, "mode");
+  const path = "/shipments?ordersOrigin=" + (mode === "restore" ? "CANCELLED" : "SHORTAGE_REORDER");
+  if (mode !== "edit" && mode !== "cancel" && mode !== "restore") return fail("처리 유형을 확인하세요.");
+  let result;
+  try {
+    const user = await requireRole(["ADMIN", "ORDER_MANAGER", "SHIPMENT_MANAGER"]);
+    const quantities = data.getAll("quantity");
+    result = await changeShortage(prisma, user, {
+      mode, id: formString(data, "orderId"), reason: formString(data, "reason"),
+      revision: Number(formString(data, "revision") || "invalid"),
+      items: data.getAll("allergenId").map((id, i) => ({
+        allergenId: String(id), quantity: Number(quantities[i] || "invalid")
+      }))
+    });
+  } catch (error) {
+    unstable_rethrow(error);
+    const messages: Record<string, string> = {
+      INVALID_REASON: "사유를 1~500자로 입력하세요.",
+      INVALID_SHORTAGE: "수량은 0부터 최초 미출고 수량까지 입력하세요.",
+      FORBIDDEN: "처리 권한이 없습니다. 취소 복원은 관리자만 가능합니다.",
+      NO_CHANGE: "변경된 수량이 없습니다.",
+      SHORTAGE_CHANGED: "주문 상태 또는 품목이 변경되었습니다. 최신 내용을 확인하세요."
+    };
+    return redirectWithFlash(path, "error", messages[error instanceof Error ? error.message : ""] ?? "처리하지 못했습니다. 최신 내용을 확인하고 다시 시도하세요.");
+  }
+  revalidatePath("/shipments");
+  revalidatePath("/");
+  revalidatePath("/audit");
+  return redirectWithFlash("/shipments?ordersOrigin=SHORTAGE_REORDER", "success",
+    result === "CANCEL" ? "출고예정을 취소했습니다." : result === "RESTORE" ? "출고예정을 복원했습니다." : "출고예정을 수정했습니다.");
+}
 
 async function fail(message: string): Promise<never> {
   return redirectWithFlash("/shipments", "error", message);
@@ -91,6 +127,7 @@ export async function updateShipment(formData: FormData) {
     if (error instanceof Error && error.message === "PARTIAL_SHIPMENT_MEMO_REQUIRED") await fail("부분 출고로 정정할 때는 출고 메모를 입력하세요.");
     if (error instanceof Error && error.message === "SHIPMENT_ITEMS_CHANGED") await fail("다른 사용자가 출고 품목을 수정했습니다. 목록을 새로 확인하세요.");
     if (error instanceof Error && error.message === "SHIPMENT_REPLACEMENT_LINKED") await fail("교환 이력이 등록된 출고는 품목을 수정할 수 없습니다.");
+    if (error instanceof Error && error.message === "SHORTAGE_ADJUSTED") await fail(adjustedMessage);
     if (error instanceof Error && error.message === "SHORTAGE_REORDER_ALREADY_SHIPPED") await fail("부족분 출고를 먼저 취소한 후 품목을 수정하세요.");
     if (error instanceof Error && error.message === "SHIPMENT_RESTORE_WAREHOUSE_INACTIVE") await fail("복구할 재고의 기존 창고를 먼저 활성화하세요.");
     if (error instanceof Error && error.message === "ALLOCATION_UNAVAILABLE") await fail("선택한 LOT의 재고 또는 출고 가능 상태가 변경되었습니다.");
@@ -199,11 +236,13 @@ export async function confirmShipment(formData: FormData) {
       undefined,
       allocations,
       shipmentMemo || undefined,
-      shipmentDate
+      shipmentDate,
+      Number(formString(formData, "shortageRevision") || "0")
     );
     shortageOrderNo = shipment.shortageOrder?.orderNo ?? null;
   } catch (error) {
     unstable_rethrow(error);
+    if (error instanceof Error && error.message === "SHORTAGE_CHANGED") await fail("출고예정이 변경되었습니다. 최신 수량으로 다시 배정하세요.");
 
     if (error instanceof Error && error.message === "FORBIDDEN") {
       await fail("출고 처리 권한이 없습니다.");
@@ -324,6 +363,7 @@ export async function cancelShipment(formData: FormData) {
       await fail("이미 취소된 출고 건입니다.");
     }
 
+    if (error instanceof Error && error.message === "SHORTAGE_ADJUSTED") await fail(adjustedMessage);
     if (error instanceof Error && error.message === "SHORTAGE_REORDER_ALREADY_SHIPPED") {
       await fail("부족분 재주문이 이미 출고되어 원출고를 취소할 수 없습니다. 부족분 출고를 먼저 취소하세요.");
     }

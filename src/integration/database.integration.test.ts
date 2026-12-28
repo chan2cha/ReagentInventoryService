@@ -2,6 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cancelPendingOrder } from "../services/order-service";
+import { changeShortage } from "../services/shortage-service";
 import { createOrderValue } from "../services/order-create-service";
 import { processShipment, reverseShipment, updateShipmentMemo } from "../services/shipment-service";
 import { addDateOnlyDays, koreaDateKey } from "../lib/date";
@@ -478,6 +479,22 @@ describe("database transactions", () => {
     expect(shortageOrder.items).toEqual([expect.objectContaining({ allergenId, quantity: 10000 - shippedQuantity })]);
     expect(await prisma.auditLog.count({ where: { action: "ORDER_CREATE_SHORTAGE_REORDER", entityId: shortageOrder.id } })).toBe(1);
 
+    const manager = { id: userId, role: "ORDER_MANAGER" as const };
+    const edit = { id: shortageOrder.id, revision: 0, mode: "edit" as const, reason: "고객 요청", items: [{ allergenId, quantity: 2 }] };
+    await expect(changeShortage(prisma, manager, { ...edit, items: [{ allergenId, quantity: 10000 }] })).rejects.toThrow("INVALID_SHORTAGE");
+    await changeShortage(prisma, manager, edit);
+    await expect(changeShortage(prisma, manager, edit)).rejects.toThrow("SHORTAGE_CHANGED");
+    await expect(processShipment(prisma, shortageOrder.id, userId, shipmentNow, undefined, undefined, undefined, 0)).rejects.toThrow("SHORTAGE_CHANGED");
+    await expect(reverseShipment(prisma, shipment.id, userId, "원출고 취소")).rejects.toThrow("SHORTAGE_ADJUSTED");
+    await changeShortage(prisma, { id: userId, role: "SHIPMENT_MANAGER" }, { ...edit, mode: "cancel", revision: 1 });
+    const restore = { ...edit, mode: "restore" as const, revision: 2 };
+    await expect(changeShortage(prisma, manager, restore)).rejects.toThrow("FORBIDDEN");
+    await changeShortage(prisma, { id: userId, role: "ADMIN" }, restore);
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: shortageOrder.id }, include: { items: true } }))
+      .toMatchObject({ status: "RECEIVED", items: [{ quantity: 2 }] });
+    expect((await shippableStockTotal())._sum.quantity).toBe(after._sum.quantity);
+    await changeShortage(prisma, manager, { ...edit, revision: 3, items: [{ allergenId, quantity: 10000 - shippedQuantity }] });
+
     await reverseShipment(prisma, shipment.id, userId, "partial shipment reversal");
     expect((await prisma.order.findUniqueOrThrow({ where: { id: shortageOrder.id } })).status).toBe("CANCELLED");
     expect((await shippableStockTotal())._sum.quantity).toBe(before._sum.quantity);
@@ -532,9 +549,12 @@ describe("database transactions", () => {
   });
 
   it("restores lot quantities and order status when shipment is cancelled", async () => {
-    const shipment = await prisma.shipment.findFirstOrThrow({ where: { order: { clientId }, status: "SHIPPED" }, include: { items: true } });
+    const order = await createOrder(1);
+    const before = await shippableStockTotal();
+    const shipment = await processShipment(prisma, order.id, userId, shipmentNow);
     await reverseShipment(prisma, shipment.id, userId, "통합 테스트");
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: shipment.orderId } })).status).toBe("READY_TO_SHIP");
+    expect((await shippableStockTotal())._sum.quantity).toBe(before._sum.quantity);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("READY_TO_SHIP");
     expect((await prisma.shipment.findUniqueOrThrow({ where: { id: shipment.id } })).status).toBe("CANCELLED");
     expect(await prisma.auditLog.count({ where: { action: "SHIPMENT_CANCEL", entityId: shipment.id } })).toBe(1);
   });
@@ -1008,7 +1028,30 @@ describe("database transactions", () => {
     expect(await finishedGoodsQuantity(newFirst.id)).toBe(4);
     expect(await finishedGoodsQuantity(secondLot.id)).toBe(2);
 
-    await correct(allocations, snapshot);
+    const pending = {
+      id: initial.shortageOrder!.id, mode: "edit" as const, reason: "부분 수량 변경",
+      revision: 0, items: [{ allergenId: secondAllergen.id, quantity: 1 }]
+    };
+    const actor = { id: userId, role: "SHIPMENT_MANAGER" as const };
+    await changeShortage(prisma, actor, pending);
+    await expect(correct(allocations, snapshot)).rejects.toThrow("SHORTAGE_ADJUSTED");
+    const switchedLot = [
+      { ...allocations[0], quantity: 4 },
+      { ...allocations[1], quantity: 1 }
+    ];
+    await correct(switchedLot, snapshot);
+    expect(await prisma.orderItem.findMany({ where: { orderId: pending.id } })).toMatchObject([{ quantity: 1 }]);
+    await changeShortage(prisma, actor, { ...pending, revision: 1, items: [{ allergenId: secondAllergen.id, quantity: 2 }] });
+    await correct([{ ...switchedLot[0], quantity: 3 }, switchedLot[1]], await currentSnapshot());
+    const twoItems = [{ allergenId, quantity: 1 }, { allergenId: secondAllergen.id, quantity: 2 }];
+    const multi = { ...pending, revision: 3, items: [twoItems[0], { ...twoItems[1], quantity: 0 }] };
+    await changeShortage(prisma, actor, multi);
+    expect(await prisma.orderItem.findMany({ where: { orderId: pending.id } })).toMatchObject([twoItems[0]]);
+    const restoreLine = { ...pending, revision: 4, items: twoItems };
+    await expect(changeShortage(prisma, actor, restoreLine)).rejects.toThrow("FORBIDDEN");
+    await changeShortage(prisma, { id: userId, role: "ADMIN" }, restoreLine);
+    await correct([{ ...switchedLot[0], lotId: oldFirst.id }, switchedLot[1]], await currentSnapshot());
+    await correct(allocations, await currentSnapshot());
     expect(await prisma.shipment.findUniqueOrThrow({ where: { id: initial.id } })).toMatchObject({ fulfillmentStatus: "PARTIAL", shippedAt: initial.shippedAt });
     expect(await finishedGoodsQuantity(oldFirst.id)).toBe(4);
     expect(await finishedGoodsQuantity(newFirst.id)).toBe(1);

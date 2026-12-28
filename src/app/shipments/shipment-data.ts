@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { shortageLines } from "@/services/shortage-service";
 import { handleDataSourceError } from "@/lib/data-source";
 import { formatKoreaDateTime, inclusiveDateRange, koreaDateKey } from "@/lib/date";
 import { allergens, findAllergen, findClient, formatDate, orderItemSummary, orders } from "../reagent-data";
@@ -64,6 +65,13 @@ export const shipmentHistoryStatusSearchOptions = [
 ];
 
 export type ShipmentOrderRow = {
+  shortageRevision?: number;
+  shortage?: {
+    parentNo: string;
+    date: string;
+    reason: string | null;
+    lines: ReturnType<typeof shortageLines>;
+  };
   id: string;
   orderNo: string;
   clientName: string;
@@ -79,7 +87,7 @@ export type ShipmentOrderRow = {
   allocationItems?: ShipmentAllocationItemRow[];
 };
 
-export type ShipmentOrderOrigin = "MANUAL" | "SHORTAGE_REORDER";
+export type ShipmentOrderOrigin = "MANUAL" | "SHORTAGE_REORDER" | "CANCELLED";
 
 export type ShipmentAllocationItemRow = {
   id: string;
@@ -200,11 +208,13 @@ export async function getShipmentPageData(
     const todayKey = koreaDateKey();
     const orderCreatedAt = inclusiveDateRange({ from: dates.orderFrom, to: dates.orderTo }, "Asia/Seoul");
     const historyShipmentDate = inclusiveDateRange({ from: dates.historyFrom, to: dates.historyTo });
-    const orderWhere = {
-      ...pendingShipmentOrderWhere(),
-      origin: orderOrigin,
+    const orderWhere: Prisma.OrderWhereInput = {
+      ...(orderOrigin === "CANCELLED" ? {
+        status: "CANCELLED", origin: "SHORTAGE_REORDER", shortageAdjusted: true,
+        shortageFromShipment: { is: { status: "SHIPPED" } }
+      } : { ...pendingShipmentOrderWhere(), origin: orderOrigin }),
       ...(orderCreatedAt ? { createdAt: orderCreatedAt } : {}),
-      ...buildTableSearchWhere<Prisma.OrderWhereInput>(orderQ, orderSearchBy, shipmentOrderSearchColumns)
+      ...buildTableSearchWhere<Prisma.OrderWhereInput>(orderOrigin === "CANCELLED" && orderSearchBy === "status" ? undefined : orderQ, orderSearchBy, shipmentOrderSearchColumns)
     };
     const historyWhere = {
       purpose: "ORDER" as const,
@@ -227,6 +237,11 @@ export async function getShipmentPageData(
       prisma.order.findMany({
         where: orderWhere,
         include: {
+          shortageFromShipment: { select: {
+            shipmentDate: true,
+            items: { select: { allergenId: true, quantity: true } },
+            order: { select: { orderNo: true, items: { include: { allergen: true } } } }
+          } },
           client: true,
           creator: {
             select: {
@@ -267,6 +282,7 @@ export async function getShipmentPageData(
           },
           shortageReorder: {
             select: {
+              shortageAdjusted: true,
               status: true
             }
           },
@@ -305,6 +321,13 @@ export async function getShipmentPageData(
     return {
       orderMeta,historyMeta,
       orders: dbOrders.map((order) => ({
+        shortageRevision: order.shortageRevision,
+        shortage: order.shortageFromShipment ? {
+          parentNo: order.shortageFromShipment.order.orderNo,
+          date: order.shortageFromShipment.shipmentDate.toISOString().slice(0, 10),
+          reason: order.shortageReason,
+          lines: shortageLines(order.shortageFromShipment, order.items)
+        } : undefined,
         id: order.id,
         orderNo: order.orderNo,
         clientName: order.client.name,
@@ -403,9 +426,10 @@ export async function getShipmentPageData(
         orderImage: shipment.order.image,
         status: mapShipmentFulfillmentStatus(shipment.status, shipment.fulfillmentStatus),
         canEdit: shipment.status === "SHIPPED",
-        canCancel: shipment.status === "SHIPPED" && shipment.shortageReorder?.status !== "SHIPPED" && !hasActiveReplacement,
+        canCancel: shipment.status === "SHIPPED" && shipment.shortageReorder?.status !== "SHIPPED" && !shipment.shortageReorder?.shortageAdjusted && !hasActiveReplacement,
         cancellationBlockedReason: shipment.status === "SHIPPED" && shipment.shortageReorder?.status === "SHIPPED"
           ? "부족분 출고 취소 후 가능"
+          : shipment.shortageReorder?.shortageAdjusted ? "원출고 삭제 전 출고예정을 최초 부족분으로 복원하세요."
           : hasActiveReplacement ? "연결된 교환을 먼저 취소하세요." : undefined,
         correctionData,
         correctionBlockedReason,

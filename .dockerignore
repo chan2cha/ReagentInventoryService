@@ -15,6 +15,8 @@ coverage
 # DB 데이터와 백업은 이미지에 포함하지 않는다.
 data
 backups
+*.dump
+*.dump.partial
 deploy/nas/data
 deploy/nas/backups
 

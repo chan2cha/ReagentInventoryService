@@ -241,6 +241,9 @@ model Order {
   status                OrderStatus @default(RECEIVED)
   origin                OrderOrigin @default(MANUAL)
   shortageFromShipmentId String?    @unique
+  shortageAdjusted       Boolean    @default(false)
+  shortageRevision       Int        @default(0)
+  shortageReason         String?
   memo                  String?
   createdBy             String
   createdAt             DateTime    @default(now())

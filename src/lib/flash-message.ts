@@ -6,7 +6,7 @@ export type FlashMessage = {
   message: string;
 };
 
-const FLASH_COOKIE = "reagent_flash";
+const FLASH_COOKIE = process.env.APP_ENV === "local-qa" ? "reagent_qa_flash" : "reagent_flash";
 const FLASH_MAX_AGE_SECONDS = 120;
 const MAX_MESSAGE_LENGTH = 300;
 

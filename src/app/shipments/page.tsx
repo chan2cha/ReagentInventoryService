@@ -12,6 +12,7 @@ import { ItemQuantitySummary } from "../item-quantity-summary";
 import { ProgressLink } from "../progress-link";
 import type { ShipmentOrderOrigin } from "./shipment-data";
 import { ShipmentManagementDialog } from "./shipment-management-dialog";
+import { ShortageDialog } from "./shortage-dialog";
 import { normalizeTableSearchColumn } from "@/lib/table-search-filter";
 import { inclusiveDateRangeError, koreaDateKey } from "@/lib/date";
 
@@ -38,11 +39,14 @@ export default async function ShipmentsPage({
       historyTo: params?.historyTo?.trim()
     } : {})
   };
-  const ordersOrigin: ShipmentOrderOrigin = params?.ordersOrigin === "SHORTAGE_REORDER" ? "SHORTAGE_REORDER" : "MANUAL";
+  const user = await requireUser();
+  const admin = user.role === "ADMIN";
+  const cancelled = admin && params?.ordersOrigin === "CANCELLED";
+  const ordersOrigin: ShipmentOrderOrigin = cancelled ? "CANCELLED" : params?.ordersOrigin === "SHORTAGE_REORDER" ? "SHORTAGE_REORDER" : "MANUAL";
   const orderTabHref = (origin: ShipmentOrderOrigin) => {
     const query = new URLSearchParams({ ordersOrigin: origin });
 
-    if (params?.ordersQ) query.set("ordersQ", params.ordersQ);
+    if (params?.ordersQ && ordersSearchBy !== "status") query.set("ordersQ", params.ordersQ);
     if (params?.ordersSearchBy) query.set("ordersSearchBy", ordersSearchBy);
     if (dates.orderFrom) query.set("orderFrom", dates.orderFrom);
     if (dates.orderTo) query.set("orderTo", dates.orderTo);
@@ -54,9 +58,10 @@ export default async function ShipmentsPage({
 
     return `/shipments?${query}` as never;
   };
-  const [user, data, flash] = await Promise.all([requireUser(), getShipmentPageData(parsePage(params?.ordersPage),parsePage(params?.historyPage),params?.ordersQ?.trim(),ordersSearchBy,params?.historyQ?.trim(),historySearchBy,ordersOrigin,dates), getFlashMessage()]);
+  const [data, flash] = await Promise.all([getShipmentPageData(parsePage(params?.ordersPage),parsePage(params?.historyPage),params?.ordersQ?.trim(),ordersSearchBy,params?.historyQ?.trim(),historySearchBy,ordersOrigin,dates), getFlashMessage()]);
   const { orders, shipmentHistory } = data;
   const canWrite = can(user.role, "SHIPMENT_WRITE");
+  const manage = ordersOrigin !== "MANUAL" && (canWrite || can(user.role, "ORDER_WRITE"));
   const today = koreaDateKey();
 
   return (
@@ -81,8 +86,9 @@ export default async function ShipmentsPage({
           <nav aria-label="출고 대기 주문 구분" className="shipment-order-tabs">
             <ProgressLink aria-current={ordersOrigin === "MANUAL" ? "page" : undefined} href={orderTabHref("MANUAL")}>신규주문</ProgressLink>
             <ProgressLink aria-current={ordersOrigin === "SHORTAGE_REORDER" ? "page" : undefined} href={orderTabHref("SHORTAGE_REORDER")}>출고예정</ProgressLink>
+            {admin && <ProgressLink aria-current={cancelled ? "page" : undefined} href={orderTabHref("CANCELLED")}>출고예정 취소내역</ProgressLink>}
           </nav>
-          <TableSearch columnName="ordersSearchBy" columns={shipmentOrderSearchColumnOptions} columnValue={ordersSearchBy} queryOptions={{ status: shipmentOrderStatusSearchOptions }} filters={[
+          <TableSearch columnName="ordersSearchBy" columns={shipmentOrderSearchColumnOptions} columnValue={ordersSearchBy} queryOptions={{ status: cancelled ? [{ label: "취소", value: "취소" }] : shipmentOrderStatusSearchOptions }} filters={[
             { kind: "date", group: "주문일", label: "시작일", max: params?.orderTo, name: "orderFrom", value: params?.orderFrom },
             { kind: "date", group: "주문일", label: "종료일", min: params?.orderFrom, name: "orderTo", value: params?.orderTo }
           ]} pathname="/shipments" paramName="ordersQ" placeholder="검색어 입력" preserve={{ ordersOrigin, historyPage: params?.historyPage, historyQ: params?.historyQ, historySearchBy, historyFrom: dates.historyFrom, historyTo: dates.historyTo }} value={params?.ordersQ} />
@@ -97,31 +103,36 @@ export default async function ShipmentsPage({
                 <th>주문 메모</th>
                 <th>등록 구분</th>
                 <th>상태</th>
-                {canWrite ? <th>처리</th> : null}
+                {canWrite || manage ? <th>처리</th> : null}
               </tr>
             </thead>
             <tbody>
               {orders.map((order) => (
-                <tr key={order.id}>
-                  <td>{order.orderNo}</td>
-                  <td>
+                <tr key={order.id} className="shipment-row">
+                  <td className="shipment-row-number">{order.orderNo}</td>
+                  <td className="shipment-row-client">
                     <span className="stacked">
                       <strong>{order.clientName}</strong>
                       <small>{order.clientManager}</small>
                     </span>
                   </td>
-                  <td>{formatDate(order.orderDate)}</td>
-                  <td>{order.processorName}</td>
-                  <td><ItemQuantitySummary items={order.itemDetails} /></td>
+                  <td className="shipment-row-date">{formatDate(order.orderDate)}</td>
+                  <td className="shipment-row-processor">{order.processorName}</td>
+                  <td className="shipment-row-items">
+                    <ItemQuantitySummary items={order.itemDetails} previewCount={4} dialogSubtitle={order.orderNo} />
+                  </td>
                   <td className="shipment-order-memo">{order.memo}</td>
-                  <td><StatusBadge status={order.origin} /></td>
-                  <td><StatusBadge status={order.status} /></td>
-                  {canWrite ? <td><ShipmentAllocationDialog order={order} today={today} /></td> : null}
+                  <td className="shipment-row-origin"><StatusBadge status={order.origin} /></td>
+                  <td className="shipment-row-status"><StatusBadge status={order.status} /></td>
+                  {canWrite || manage ? <td className="shipment-row-actions"><div className="table-actions">
+                    {manage && order.shortage && <ShortageDialog key={`manage-${order.shortageRevision}`} order={order} admin={admin} />}
+                    {canWrite && !cancelled && <ShipmentAllocationDialog key={order.shortageRevision} order={order} today={today} />}
+                  </div></td> : null}
                 </tr>
               ))}
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={canWrite ? 9 : 8}>출고 대기 주문이 없습니다.</td>
+                  <td colSpan={canWrite || manage ? 9 : 8}>{cancelled ? "취소된 출고예정이 없습니다." : "출고 대기 주문이 없습니다."}</td>
                 </tr>
               ) : null}
             </tbody>
@@ -130,7 +141,7 @@ export default async function ShipmentsPage({
         </Panel>
       </div>
 
-      <div className="dashboard-grid shipment-page-grid lower">
+      <div className="dashboard-grid shipment-page-grid lower shipment-history-list">
         <Panel title="최근 출고 내역" note={shipmentSourceLabel(shipmentHistory)}>
           <TableSearch columnName="historySearchBy" columns={shipmentHistorySearchColumnOptions} columnValue={historySearchBy} queryOptions={{ status: shipmentHistoryStatusSearchOptions }} filters={[
             { kind: "date", group: "실제 출고일", label: "시작일", max: params?.historyTo, name: "historyFrom", value: params?.historyFrom },
@@ -152,22 +163,18 @@ export default async function ShipmentsPage({
             </thead>
             <tbody>
               {shipmentHistory.map((shipment) => (
-                <tr key={shipment.id}>
-                  <td>{shipment.orderNo}</td>
-                  <td>{shipment.clientName}</td>
-                  <td>{formatDate(shipment.shipmentDate)}</td>
-                  <td>{shipment.registeredAt}</td>
-                  <td>{shipment.processorName}</td>
-                  <td>
-                    <ItemQuantitySummary
-                      dialogSubtitle={shipment.orderNo}
-                      items={shipment.itemDetails}
-                      summarizeAt={3}
-                    />
+                <tr key={shipment.id} className="shipment-row">
+                  <td className="shipment-row-number">{shipment.orderNo}</td>
+                  <td className="shipment-row-client"><strong>{shipment.clientName}</strong></td>
+                  <td className="shipment-row-date">{formatDate(shipment.shipmentDate)}</td>
+                  <td className="shipment-row-registered">{shipment.registeredAt}</td>
+                  <td className="shipment-row-processor">{shipment.processorName}</td>
+                  <td className="shipment-row-items">
+                    <ItemQuantitySummary items={shipment.itemDetails} previewCount={4} dialogSubtitle={shipment.orderNo} shipped />
                   </td>
-                  <td>{shipment.memo}</td>
-                  <td><StatusBadge status={shipment.status} /></td>
-                  {canWrite ? <td>{shipment.canEdit && shipment.source === "database" ? (
+                  <td className="shipment-order-memo">{shipment.memo}</td>
+                  <td className="shipment-row-status"><StatusBadge status={shipment.status} /></td>
+                  {canWrite ? <td className="shipment-row-actions">{shipment.canEdit && shipment.source === "database" ? (
                     <ShipmentManagementDialog shipment={shipment} today={today} />
                   ) : null}</td> : null}
                 </tr>

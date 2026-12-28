@@ -138,7 +138,8 @@ export async function processShipment(
   now?: Date,
   selectedAllocations?: ShipmentAllocationInput[],
   shipmentMemo?: string,
-  shipmentDateKey?: string
+  shipmentDateKey?: string,
+  expectedRevision?: number
 ) {
   const normalizedShipmentMemo = shipmentMemo?.trim();
 
@@ -179,6 +180,9 @@ export async function processShipment(
     }
 
     assertShippableOrder(order);
+    if (order.origin === "SHORTAGE_REORDER" && expectedRevision !== undefined && order.shortageRevision !== expectedRevision) {
+      throw new Error("SHORTAGE_CHANGED");
+    }
 
     const claim = await tx.order.updateMany({
       where: {
@@ -526,6 +530,7 @@ export async function reverseShipment(
         order: true,
         shortageReorder: {
           select: {
+            shortageAdjusted: true,
             id: true,
             status: true
           }
@@ -550,6 +555,7 @@ export async function reverseShipment(
     if (shipment.shortageReorder?.status === "SHIPPED") {
       throw new Error("SHORTAGE_REORDER_ALREADY_SHIPPED");
     }
+    if (shipment.shortageReorder?.shortageAdjusted) throw new Error("SHORTAGE_ADJUSTED");
 
     const previousMemo = shipmentMemoText(shipment.memo);
     const memo = previousMemo

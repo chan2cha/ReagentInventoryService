@@ -75,6 +75,21 @@
 
 백업은 저장만 하는 것이 아니라 복구 가능해야 한다. 분기별 또는 주요 업데이트 전후로 복구 테스트를 권장한다.
 
+### 7.4 Supabase 운영 DB 자동 백업
+
+현재 PC의 Windows 작업 스케줄러에서 `ReagentInventory-Supabase-Daily`가 매일 한국 시간 오전 9시에 프로젝트 루트에서 `node scripts/backup-daily.mjs run`을 실행한다. 현재 사용자가 로그인한 상태여야 한다. 놓친 작업은 실행 가능해질 때 시도하며 실패 시 15분 간격으로 최대 3회 재시도한다. PC나 프로젝트 경로, fnm 기본 Node 경로 변경 시 작업 설정을 확인한다.
+
+- `.env.supabase-migration`의 DIRECT_URL과 로컬 PostgreSQL 도구를 사용한다. public 스키마만 포함하며 Supabase Auth, Storage 파일, 소유권과 권한은 포함하지 않는다.
+- `backups/supabase`에 생성된 dump와 같은 이름의 JSON을 함께 보관한다. 파일명 시각은 UTC다. 백업은 암호화되지 않으므로 접근을 제한한다.
+- 월말에는 `monthly/YYYY-MM`에 사본을 저장한다. 월말에 실행하지 못하면 다음 실행 시 해당 월의 마지막 가용 백업을 복사한다. 해당 월 파일이 없으면 복구할 수 없다. 자동 삭제는 하지 않으므로 디스크 여유 공간을 확인한다. 현재 한 PC에만 저장하므로 두 번째 보관 장소는 별도로 확보해야 한다.
+- `npm run backup:status`로 최신 파일의 SHA-256과 크기, 마지막 일일 작업 기록을 확인한다. 마지막 작업 실패, 파일 검증 실패, 26시간 경과 시 오류로 종료한다. 외부 알림은 없다. 실행 자체가 누락된 경우 Windows 작업 기록도 확인한다.
+- `npm run backup:daily`로 수동 재시도한다. 작업 결과는 `backups/supabase/daily.jsonl`에 기록된다.
+- 일일 검증은 파일 검사까지 수행한다. 실제 복원은 로컬 PostgreSQL을 켜고 프로젝트 루트에서 아래 명령의 파일명을 바꿔 실행한다. 매번 별도 reagent_restore_ DB가 생성되며 기존 개발 DB는 유지된다.
+
+```powershell
+npm run backup:supabase -- --verify-restore --archive=public_20261228061353329_79af893f.dump
+```
+
 ## 8. 성능/보안 리스크
 
 | 리스크 | 설명 | 대응 |

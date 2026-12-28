@@ -62,7 +62,7 @@ export async function updatePendingOrder(
 ) {
   return runSerializableTransaction(db, async (tx) => {
     const order = await tx.order.findUnique({
-      where: { id: orderId },
+      where: { id: orderId, origin: "MANUAL" },
       include: {
         shipments: {
           where: { status: "SHIPPED" },
@@ -170,7 +170,7 @@ export async function cancelPendingOrder(
   return runSerializableTransaction(db, async (tx) => {
     const order = await tx.order.findUnique({
       where: {
-        id: orderId
+        id: orderId, origin: "MANUAL"
       },
       include: {
         shipments: {

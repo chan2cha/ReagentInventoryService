@@ -313,6 +313,7 @@ export function ShipmentAllocationDialog({ order, today }: { order: ShipmentOrde
   >
       <form action={confirmShipment} className="shipment-allocation-form" onSubmit={handleSubmit}>
         <input name="orderId" type="hidden" value={order.id} />
+        <input name="shortageRevision" type="hidden" value={order.shortageRevision ?? 0} />
         <div className="shipment-allocation-workspace">
           <p className="allocation-intro">품목마다 출고 창고를 검색하여 선택하세요. 같은 품목을 여러 창고에서 출고하려면 해당 품목의 ‘전체 창고’를 선택하세요. 유통기한이 빠른 순서로 기본 배정하며, 부족분은 별도 재주문으로 생성됩니다.</p>
           <label className="shipment-date-field">

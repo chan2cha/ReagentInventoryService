@@ -11,6 +11,6 @@ export default defineConfig({
     globals: true,
     environment: "node",
     setupFiles: ["./src/test/setup.ts"],
-    exclude: ["src/integration/**", "node_modules/**"]
+    exclude: ["src/integration/**", "**/node_modules/**", "dist/**", "data/qa/**"]
   }
 });

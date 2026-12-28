@@ -10,7 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { decodeSession, encodeSession } from "@/lib/session-token";
 import { isRoleAllowed } from "@/lib/access";
 
-const SESSION_COOKIE = "reagent_session";
+const SESSION_COOKIE = process.env.APP_ENV === "local-qa" ? "reagent_qa_session" : "reagent_session";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 8;
 const SESSION_MAX_AGE_MS = SESSION_MAX_AGE_SECONDS * 1000;
 const DEVELOPMENT_AUTH_SECRET = "local-development-auth-secret";

@@ -85,6 +85,10 @@ export async function correctShipmentItems(
     if (quantity > (requested.get(allergenId) ?? 0)) throw new Error("SHIPMENT_QUANTITY_EXCEEDS_ORDER");
   }
   const nextShortages = shortages(requested, shipped);
+  const previousShortages = shortages(requested, totals(shipment.items));
+  if (shipment.shortageReorder?.shortageAdjusted && !sameItems(nextShortages, previousShortages)) {
+    throw new Error("SHORTAGE_ADJUSTED");
+  }
   if (nextShortages.length && !memo?.trim()) throw new Error("PARTIAL_SHIPMENT_MEMO_REQUIRED");
 
   const dayAfter = addDateOnlyDays(shipmentDate.toISOString().slice(0, 10), 1);
@@ -146,7 +150,6 @@ export async function correctShipmentItems(
     } });
   }
 
-  const previousShortages = shortages(requested, totals(shipment.items));
   const shortageOrder = shipment.shortageReorder;
   if (nextShortages.length && !shortageOrder) {
     let order;
@@ -161,12 +164,13 @@ export async function correctShipmentItems(
       throw error;
     }
     await tx.auditLog.create({ data: { action: "ORDER_CREATE_SHORTAGE_REORDER", entityType: "ORDER", entityId: order.id, actorId, description: `${shipment.order.orderNo} 출고 정정으로 부족분 재주문 생성: ${order.orderNo}` } });
-  } else if (nextShortages.length && shortageOrder && (
+  } else if (nextShortages.length && shortageOrder && !shortageOrder.shortageAdjusted && (
     !sameItems(nextShortages, previousShortages) || (shortageOrder.status !== "CANCELLED" && !sameItems(nextShortages, shortageOrder.items))
   )) {
     await tx.orderItem.deleteMany({ where: { orderId: shortageOrder.id } });
     await tx.orderItem.createMany({ data: nextShortages.map((item) => ({ ...item, orderId: shortageOrder.id })) });
     await tx.order.update({ where: { id: shortageOrder.id }, data: {
+      shortageRevision: { increment: 1 }, shortageReason: null,
       status: shortageOrder.status === "CANCELLED" ? "RECEIVED" : shortageOrder.status
     } });
     await tx.auditLog.create({ data: { action: "ORDER_UPDATE_SHORTAGE_REORDER", entityType: "ORDER", entityId: shortageOrder.id, actorId, description: `${shipment.order.orderNo} 출고 정정으로 부족분 재주문 갱신: ${shortageOrder.orderNo}` } });

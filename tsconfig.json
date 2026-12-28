@@ -40,6 +40,7 @@
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
+    "data/qa",
     "node_modules",
     "public"
   ]

@@ -74,7 +74,7 @@ describe("shipment metadata update action", () => {
 
     expect(mocks.processShipment).toHaveBeenCalledWith(
       { kind: "test-db" }, "order-1", "user-1", undefined,
-      [{ lotId: "lot-1", warehouse: "FINISHED_GOODS", quantity: 2 }], undefined, "2026-09-01"
+      [{ lotId: "lot-1", warehouse: "FINISHED_GOODS", quantity: 2 }], undefined, "2026-09-01", 0
     );
   });
 
@@ -96,6 +96,7 @@ describe("shipment metadata update action", () => {
   it("forwards independently selected warehouse allocations for different order items", async () => {
     mocks.processShipment.mockResolvedValue({ shortageOrder: null });
     const data = new FormData();
+    data.set("shortageRevision", "4");
     data.set("orderId", "order-1");
     data.set("shipmentDate", "2026-09-01");
     for (const [itemId, lotId, warehouse] of [["item-1", "lot-1", "FINISHED_GOODS"], ["item-2", "lot-2", "SAMPLE"]]) {
@@ -112,7 +113,7 @@ describe("shipment metadata update action", () => {
     expect(mocks.processShipment).toHaveBeenCalledWith({ kind: "test-db" }, "order-1", "user-1", undefined, [
       { lotId: "lot-1", warehouse: "FINISHED_GOODS", quantity: 2, orderItemId: "item-1" },
       { lotId: "lot-2", warehouse: "SAMPLE", quantity: 2, orderItemId: "item-2" }
-    ], undefined, "2026-09-01");
+    ], undefined, "2026-09-01", 4);
   });
 
   it("rejects an allocation to a warehouse selected for a different item", async () => {
