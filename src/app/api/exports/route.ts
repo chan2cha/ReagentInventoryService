@@ -380,9 +380,10 @@ function addInventoryFilters(
   if (values.status) {
     filters.push({
       label: `${prefix}상태`,
-      value: values.status === "ALL" ? "전체" : lotStatusLabel(values.status)
+      value: values.status === "ALL" ? "품절 포함 (활성 LOT)" : lotStatusLabel(values.status)
     });
   }
+  if (!values.status) filters.push({ label: `${prefix}재고 범위`, value: "보유 재고만 (활성 LOT)" });
   if (values.warehouse) {
     filters.push({ label: `${prefix}창고`, value: warehouseLabel(values.warehouse, warehouses) });
   }

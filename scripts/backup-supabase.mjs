@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
+import { evidence,compare } from "./backup-evidence.mjs";
 
 const rehearsal = process.argv.includes("--local-test");
 const restore = process.argv.includes("--verify-restore");
@@ -44,7 +45,7 @@ export function connection(local) {
   };
 }
 
-function tool(name, args, config) {
+export function tool(name, args, config) {
   const exe = name + (process.platform === "win32" ? ".exe" : "");
   const program = existsSync(join(bin, exe)) ? resolve(bin, exe) : exe;
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
@@ -61,7 +62,7 @@ function tool(name, args, config) {
   if (result.status !== 0) throw new Error(`${name} failed: ${String(result.stderr).slice(0, 400)}`);
 }
 
-async function counts(client) {
+export async function counts(client) {
   const { rows } = await client.query(`SELECT quote_ident(tablename) AS name FROM pg_tables
     WHERE schemaname='public' ORDER BY tablename COLLATE "C"`);
   const totals = {};
@@ -75,25 +76,30 @@ async function counts(client) {
   return totals;
 }
 
-async function backup(config) {
+export async function backup(config, filenameOverride) {
+  return writeSnapshot(config,filenameOverride??filename);
+}
+async function writeSnapshot(config,filename) {
   const source = new pg.Client(config);
   stage = "connect to source";
   await source.connect();
   try {
     stage = "read-only snapshot";
     await source.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    const snapshot = (await source.query("SELECT pg_export_snapshot() AS id")).rows[0].id;
+    const {id:snapshot,at:snapshotAt} = (await source.query("SELECT pg_export_snapshot() AS id, now() AS at")).rows[0];
     const tables = await counts(source);
     stage = "pg_dump";
     tool("pg_dump", ["--no-password", "--format=custom", "--schema=public", "--no-owner", "--no-acl",
       "--lock-wait-timeout=15s", "--snapshot=" + snapshot, "--file=" + filename + ".partial"], config);
+    stage = "snapshot hashes";
+    const digests=await evidence(source,tables);
     await source.query("COMMIT");
     stage = "archive verification";
     tool("pg_restore", ["--list", filename + ".partial"]);
     const hash = createHash("sha256");
     for await (const chunk of createReadStream(filename + ".partial")) hash.update(chunk);
     renameSync(filename + ".partial", filename);
-    const report = { rehearsal, tables, bytes: statSync(filename).size, sha256: hash.digest("hex") };
+    const report = { rehearsal, tables, snapshotAt, ...digests, bytes: statSync(filename).size, sha256: hash.digest("hex") };
     writeFileSync(filename + ".json", JSON.stringify(report, null, 2), { flag: "wx", mode: 0o600 });
     console.log("Backup:", filename, report.bytes, "bytes");
     return tables;
@@ -120,7 +126,7 @@ async function prepareLocal(client) {
   }
 }
 
-async function verify(prepare, archivePath = filename, qa = false) {
+export async function verify(prepare, archivePath = filename, qa = false, created = () => {}, verified = () => {}) {
   stage = "verify checksum";
   const report = JSON.parse(readFileSync(archivePath + ".json", "utf8"));
   if (qa && (report.rehearsal !== false || report.bytes !== statSync(archivePath).size)) throw new Error("Invalid QA archive");
@@ -130,11 +136,13 @@ async function verify(prepare, archivePath = filename, qa = false) {
   const tables = report.tables;
   stage = "create isolated local database";
   const local = connection(true);
-  const target = { ...local, database: (qa ? "reagent_qa_" : "reagent_restore_") + stamp };
+  const restoreId = new Date().toISOString().replace(/\D/g, "") + "_" + randomUUID().slice(0, 8);
+  const target = { ...local, database: (qa ? "reagent_qa_" : "reagent_restore_") + restoreId };
   const admin = new pg.Client(local);
   await admin.connect();
   try {
     await admin.query(`CREATE DATABASE "${target.database}" TEMPLATE template0`);
+    created(target.database);
     console.log("Created local DB:", target.database);
   } finally {
     await admin.end();
@@ -146,8 +154,18 @@ async function verify(prepare, archivePath = filename, qa = false) {
   const client = new pg.Client(target);
   await client.connect();
   try {
-    if (JSON.stringify(await counts(client)) !== JSON.stringify(tables)) throw new Error("Row counts differ");
+    const actualTables=await counts(client);
+    if (JSON.stringify(actualTables) !== JSON.stringify(tables)) throw new Error("Row counts differ");
     console.log("Matching table counts:", Object.keys(tables).length);
+    if(report.hashes){
+      stage = "restore contents";
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      const check=compare(archivePath,report,{tables:actualTables,...await evidence(client,actualTables)});
+      await client.query("COMMIT");
+      if(check.schema!=="정상"||check.rows.some(r=>r.result!=="정상"))throw new Error("Restored snapshot differs");
+      verified(check);
+      console.log("Verified table contents and schema before local changes");
+    } else verified(compare(archivePath,report,{tables:actualTables}));
     if (prepare) {
       stage = "local restore migration";
       await prepareLocal(client);
@@ -191,6 +209,11 @@ export async function runBackup(source, verifyRestore, prepare = false) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     await runBackup(archive ? null : connection(rehearsal), restore, process.argv.includes("--prepare-local"));
+    if (!archive && !rehearsal) {
+      stage = "Excel and restore evidence";
+      const {generateReports}=await import("./backup-reports.mjs");
+      await generateReports(filename);
+    }
   } catch (error) {
     const message = String(error.message).replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted]").slice(0, 500);
     console.error(stage, error.code || "", message);

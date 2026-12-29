@@ -1,259 +1,95 @@
 "use client";
 
-import { Boxes, History } from "lucide-react";
-import { useState } from "react";
-import { LOT_STATUS_KINDS, lotStatusLabel } from "@/domain/lot-status";
+import { useRef, useState } from "react";
+import { Download, Search } from "lucide-react";
 import type { WarehouseOption } from "@/domain/warehouse";
-import { ExportDownloadButton } from "./export-download-button";
+import { catalog, koreaTime } from "@/lib/reports/catalog.mjs";
+import { FilteredPair } from "./filtered-pair";
+import { VerificationPanel } from "./verification-panel";
+import { contentDispositionFileName } from "./export-download-button";
 
-const movementTypes = [
-  { label: "입고", value: "IN" },
-  { label: "출고", value: "OUT" },
-  { label: "조정", value: "ADJUST" },
-  { label: "폐기", value: "DISPOSE" },
-  { label: "출고취소/복구", value: "REVERSE" },
-  { label: "창고이동", value: "TRANSFER" }
-] as const;
-
-const inventoryStatuses = LOT_STATUS_KINDS.map((status) => ({
-  label: lotStatusLabel(status),
-  value: status
-}));
-
-export function ExportCenter({ warehouses }: { warehouses: readonly WarehouseOption[] }) {
-  const [inventoryQ, setInventoryQ] = useState("");
-  const [inventoryStatus, setInventoryStatus] = useState("");
-  const [inventoryWarehouse, setInventoryWarehouse] = useState("");
-  const [movementQ, setMovementQ] = useState("");
-  const [movementFrom, setMovementFrom] = useState("");
-  const [movementTo, setMovementTo] = useState("");
-  const [movementType, setMovementType] = useState("");
-  const [movementWarehouse, setMovementWarehouse] = useState("");
-  const [includeInventory, setIncludeInventory] = useState(true);
-  const [includeMovements, setIncludeMovements] = useState(true);
-  const hasInvalidDateRange = Boolean(movementFrom && movementTo && movementFrom > movementTo);
-  const selectedDatasets = [
-    ...(includeInventory ? ["inventory"] : []),
-    ...(includeMovements ? ["movements"] : [])
-  ];
-  const combinedDisabled = selectedDatasets.length === 0 || (includeMovements && hasInvalidDateRange);
-
-  return (
-    <div className="export-center">
-      <section aria-labelledby="export-guide-heading" className="export-guide">
-        <div>
-          <strong id="export-guide-heading">필요한 자료와 조건을 선택하세요.</strong>
-          <p>각 자료를 따로 받거나, 선택한 자료를 한 엑셀 파일의 개별 시트로 묶어 받을 수 있습니다.</p>
-        </div>
-        <span>필터를 비워두면 전체 자료를 내보냅니다.</span>
-      </section>
-
-      <div className="export-dataset-grid">
-        <article className="export-dataset-card">
-          <header>
-            <div className="export-dataset-title">
-              <span className="export-dataset-icon"><Boxes aria-hidden="true" size={19} /></span>
-              <div>
-                <h2>재고 현황</h2>
-                <p>시약별 제조번호, 유통기한과 현재 수량</p>
-              </div>
-            </div>
-            <label className="export-include-toggle">
-              <input
-                checked={includeInventory}
-                onChange={(event) => setIncludeInventory(event.target.checked)}
-                type="checkbox"
-              />
-              <span>통합 파일에 포함</span>
-            </label>
-          </header>
-
-          <div className="export-filter-grid">
-            <label className="wide" htmlFor="inventory-export-query">
-              재고 검색어
-              <input
-                id="inventory-export-query"
-                maxLength={200}
-                onChange={(event) => setInventoryQ(event.target.value)}
-                placeholder="시약명, 코드, 제조번호 검색"
-                type="search"
-                value={inventoryQ}
-              />
-            </label>
-            <label className="wide" htmlFor="inventory-export-status">
-              재고 상태
-              <select
-                id="inventory-export-status"
-                onChange={(event) => setInventoryStatus(event.target.value)}
-                value={inventoryStatus}
-              >
-                <option value="">전체</option>
-                {inventoryStatuses.map((status) => (
-                  <option key={status.value} value={status.value}>{status.label}</option>
-                ))}
-              </select>
-            </label>
-            <label className="wide" htmlFor="inventory-export-warehouse">
-              창고
-              <select
-                id="inventory-export-warehouse"
-                onChange={(event) => setInventoryWarehouse(event.target.value)}
-                value={inventoryWarehouse}
-              >
-                <option value="">전체 창고</option>
-                {warehouses.map((warehouse) => (
-                  <option key={warehouse.code} value={warehouse.code}>{warehouse.name}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <footer>
-            <span>현재 입력한 재고 조건만 적용됩니다.</span>
-            <ExportDownloadButton
-              fallbackFileName="재고-현황.xlsx"
-              label="재고 현황 개별 엑셀"
-              query={{
-                report: "inventory",
-                q: inventoryQ,
-                status: inventoryStatus,
-                warehouse: inventoryWarehouse
-              }}
-            />
-          </footer>
-        </article>
-
-        <article className="export-dataset-card">
-          <header>
-            <div className="export-dataset-title">
-              <span className="export-dataset-icon"><History aria-hidden="true" size={19} /></span>
-              <div>
-                <h2>입출고 이력</h2>
-                <p>입고, 출고, 조정, 폐기와 출고취소/복구 기록</p>
-              </div>
-            </div>
-            <label className="export-include-toggle">
-              <input
-                checked={includeMovements}
-                onChange={(event) => setIncludeMovements(event.target.checked)}
-                type="checkbox"
-              />
-              <span>통합 파일에 포함</span>
-            </label>
-          </header>
-
-          <div className="export-filter-grid movement">
-            <label className="wide" htmlFor="movement-export-query">
-              이력 검색어
-              <input
-                id="movement-export-query"
-                maxLength={200}
-                onChange={(event) => setMovementQ(event.target.value)}
-                placeholder="시약명, 코드, 제조번호, 사유 검색"
-                type="search"
-                value={movementQ}
-              />
-            </label>
-            <label htmlFor="movement-export-from">
-              시작일
-              <input
-                id="movement-export-from"
-                max={movementTo || undefined}
-                onChange={(event) => setMovementFrom(event.target.value)}
-                type="date"
-                value={movementFrom}
-              />
-            </label>
-            <label htmlFor="movement-export-to">
-              종료일
-              <input
-                id="movement-export-to"
-                min={movementFrom || undefined}
-                onChange={(event) => setMovementTo(event.target.value)}
-                type="date"
-                value={movementTo}
-              />
-            </label>
-            <label className="wide" htmlFor="movement-export-type">
-              구분
-              <select
-                id="movement-export-type"
-                onChange={(event) => setMovementType(event.target.value)}
-                value={movementType}
-              >
-                <option value="">전체 구분</option>
-                {movementTypes.map((type) => (
-                  <option key={type.value} value={type.value}>{type.label}</option>
-                ))}
-              </select>
-            </label>
-            <label className="wide" htmlFor="movement-export-warehouse">
-              창고
-              <select
-                id="movement-export-warehouse"
-                onChange={(event) => setMovementWarehouse(event.target.value)}
-                value={movementWarehouse}
-              >
-                <option value="">전체 창고</option>
-                {warehouses.map((warehouse) => (
-                  <option key={warehouse.code} value={warehouse.code}>{warehouse.name}</option>
-                ))}
-              </select>
-            </label>
-            {hasInvalidDateRange ? (
-              <p className="export-filter-error" role="alert">종료일은 시작일과 같거나 이후여야 합니다.</p>
-            ) : null}
-          </div>
-
-          <footer>
-            <span>날짜는 시작일과 종료일을 포함합니다.</span>
-            <ExportDownloadButton
-              disabled={hasInvalidDateRange}
-              fallbackFileName="입출고-이력.xlsx"
-              label="입출고 이력 개별 엑셀"
-              query={{
-                report: "movements",
-                q: movementQ,
-                from: movementFrom,
-                to: movementTo,
-                type: movementType,
-                warehouse: movementWarehouse
-              }}
-            />
-          </footer>
-        </article>
-      </div>
-
-      <section aria-labelledby="combined-export-heading" className="export-combined-panel">
-        <div>
-          <span>선택 자료 통합</span>
-          <h2 id="combined-export-heading">하나의 엑셀 파일로 받기</h2>
-          <p>위에서 포함을 선택한 자료와 각 카드의 필터 조건을 한 번에 적용합니다.</p>
-          <div aria-live="polite" className="export-selection-summary">
-            {includeInventory ? <span>재고 현황</span> : null}
-            {includeMovements ? <span>입출고 이력</span> : null}
-            {selectedDatasets.length === 0 ? <em>포함할 자료를 하나 이상 선택하세요.</em> : null}
-          </div>
-        </div>
-        <ExportDownloadButton
-          className="primary-button"
-          disabled={combinedDisabled}
-          fallbackFileName="자료-통합-내보내기.xlsx"
-          label="선택 자료 통합 엑셀"
-          query={{
-            report: "combined",
-            datasets: selectedDatasets.join(","),
-            inventoryQ: includeInventory ? inventoryQ : undefined,
-            inventoryStatus: includeInventory ? inventoryStatus : undefined,
-            inventoryWarehouse: includeInventory ? inventoryWarehouse : undefined,
-            movementQ: includeMovements ? movementQ : undefined,
-            from: includeMovements ? movementFrom : undefined,
-            to: includeMovements ? movementTo : undefined,
-            type: includeMovements ? movementType : undefined,
-            movementWarehouse: includeMovements ? movementWarehouse : undefined
-          }}
-        />
-      </section>
-    </div>
-  );
+type Row = Record<string,string|number|null>;
+type Preview = { rows: Row[]; stats:Row[]; stamp:string; parts:number; digest:string; environment:string };
+const empty = {q:"",warehouse:"",from:"",to:"",date:"",scope:"",status:""};
+const tabs = ["업무별 내보내기","전체 업무자료","백업 검증","재고·이력 통합"];
+function Grid({rows}:{rows:Row[]}) {
+  if(!rows.length) return <p className="report-note">조회 조건에 맞는 자료가 없습니다.</p>;
+  const keys=Object.keys(rows[0]);
+  return <div className="table-wrap"><table className="data-table">
+    <thead><tr>{keys.map(k=><th key={k}>{k}</th>)}</tr></thead>
+    <tbody>{rows.map((r,i)=><tr key={i}>{keys.map(k=><td key={k} title={String(r[k]??"")}>{typeof r[k]==="number"?r[k].toLocaleString("ko-KR"):r[k]||"-"}</td>)}</tr>)}</tbody>
+  </table></div>;
+}
+export function ExportCenter({warehouses,allowed,admin}:{warehouses:readonly WarehouseOption[];allowed:string[];admin:boolean}) {
+  const options=catalog.filter(c=>allowed.includes(c.key));
+  const [tab,setTab]=useState(0);
+  const [key,setKey]=useState("inventory");
+  const [filters,set]=useState(empty);
+  const [result,show]=useState<Preview>();
+  const [busy,wait]=useState(false);
+  const [message,notify]=useState("");
+  const pending=useRef(false);
+  const def=options.find(d=>d.key===key)!;
+  const all=tab===1;
+  const invalid=Boolean(filters.from && filters.to && filters.from>filters.to);
+  function reset(values=empty) {set(values);show(undefined);notify("");}
+  function field(name:keyof typeof empty) {
+    return {value:filters[name],onChange:(e:{target:{value:string}})=>reset({...filters,[name]:e.target.value})};
+  }
+  function period(n:number) {
+    const now=koreaTime(new Date()).slice(0,10);
+    const d=new Date(now);
+    const start=new Date(Date.UTC(d.getUTCFullYear(),n===2?0:d.getUTCMonth()-(n===1?1:0),1));
+    reset({...filters,from:n===3?"":start.toISOString().slice(0,10),to:n===3?"":n===1?new Date(Date.parse(now.slice(0,7)+"-01")-86400000).toISOString().slice(0,10):now});
+  }
+  async function request(part=0) {
+    if(pending.current || invalid)return;
+    pending.current=true;wait(true);notify("");
+    try {
+      const params=new URLSearchParams({dataset:all?"all":key});
+      if(!all)for(const [k,v] of Object.entries(filters))if(v.trim())params.set(k,v.trim());
+      if(part && result){params.set("part",String(part));params.set("digest",result.digest);}
+      const r=await fetch("/api/exports/business?"+params,{cache:"no-store"});
+      if(!r.ok)throw new Error((await r.json()).message);
+      if(!part) {show(await r.json());return;}
+      const link=document.createElement("a");
+      link.download=contentDispositionFileName(r.headers.get("content-disposition"),"업무자료.xlsx");
+      link.href=URL.createObjectURL(await r.blob());
+      link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+    }catch(e){notify(e instanceof Error?e.message:"자료를 가져오지 못했습니다.");}
+    finally{pending.current=false;wait(false);}
+  }
+  return <div className="panel report-center">
+    <nav className="shipment-order-tabs" aria-label="내보내기 방식">{tabs.map((title,i)=>
+      <button key={title} disabled={busy} aria-current={tab===i?"page":undefined} onClick={()=>{setTab(i);reset();}}>{title}</button>)}</nav>
+    {tab===3?<FilteredPair warehouses={warehouses}/>:tab===2?<VerificationPanel/>:<>
+    <form onSubmit={e=>{e.preventDefault();void request();}}>
+      <fieldset disabled={busy} className="report-filters">
+        {all?<div className="report-wide"><strong>전체 업무자료 · 종합현황과 상세 {options.length}종</strong>
+          <p>{admin?"기간과 필터 제한 없이 품절·비활성·취소 자료를 포함합니다.":"권한이 있는 업무만 포함하며 출고예정 취소내역은 제외합니다."} 주문 이미지는 첨부 여부와 파일명만 제공합니다.</p>
+          <div className="export-selection-summary">{options.map(c=><span key={c.key}>{c.title}</span>)}</div></div>:<>
+        <label>자료 구분<select value={key} onChange={e=>{setKey(e.target.value);reset();}}>{options.map(c=><option key={c.key} value={c.key}>{c.title}</option>)}</select></label>
+        <label className="report-query">검색어<input type="search" {...field("q")} maxLength={200} placeholder="표시 항목에서 검색"/></label>
+        {key==="inventory"&&<label>재고 범위<select {...field("scope")}><option value="">전체 (비활성 포함)</option><option value="active">활성 · 품절 포함</option><option value="stock">보유 재고만</option></select></label>}
+        {!!def.statuses.length&&<label>{key==="movements"?"이동 구분":"상태"}<select {...field("status")}><option value="">전체</option>{def.statuses.filter(s=>admin||key!=="pending"||s!=="취소").map(s=><option key={s}>{s}</option>)}</select></label>}
+        {def.warehouse&&<label>창고<select {...field("warehouse")}><option value="">전체 창고</option>{warehouses.map(w=><option key={w.code} value={w.code}>{w.name}</option>)}</select></label>}
+        {!!def.dates.length&&<>
+          <label>날짜 기준<select {...field("date")} value={filters.date||def.dates[0]}>{def.dates.map(d=><option key={d}>{d}</option>)}</select></label>
+          <label>시작일<input type="date" {...field("from")} max={filters.to||undefined}/></label>
+          <label>종료일<input type="date" {...field("to")} min={filters.from||undefined}/></label>
+          <div className="report-period">{["이번 달","지난달","올해","전체 기간"].map((s,i)=><button type="button" className="secondary-button" key={s} onClick={()=>period(i)}>{s}</button>)}</div>
+        </>}</>}
+        <div className="report-actions">{!all&&<button type="button" className="secondary-button" onClick={()=>reset()}>초기화</button>}
+          <button className="primary-button" disabled={invalid} type="submit"><Search size={15}/>{busy?"처리 중…":"조회"}</button></div>
+      </fieldset>
+    </form>
+    {invalid||message?<p role="alert" className="export-filter-error">{invalid?"종료일은 시작일 이후로 선택하세요.":message}</p>:null}
+    {result?<><div className="report-head"><strong>{result.environment} · {result.stamp} KST</strong>
+      <div className="report-actions">{Array.from({length:result.parts},(_,i)=><button key={i} disabled={busy} className="primary-button" onClick={()=>request(i+1)}><Download size={15}/>엑셀 다운로드{result.parts>1?" "+(i+1)+"/"+result.parts:""}</button>)}</div>
+    </div><Grid rows={result.stats}/>
+    {!all&&<><h3 className="report-note">조회 결과 미리보기 · 최대 10행</h3><Grid rows={result.rows}/></>}
+    {result.parts>1&&<p className="report-note">파일 크기에 따라 나눴습니다. 각 번호를 한 번씩 내려받으세요.</p>}</>
+    :<p className="report-note">{all?"전체 자료를 조회한 뒤 시트별 건수를 확인하세요.":"조회하면 건수와 수량, 상세 내역을 확인한 뒤 엑셀로 받을 수 있습니다."}</p>}
+    </>}
+  </div>;
 }

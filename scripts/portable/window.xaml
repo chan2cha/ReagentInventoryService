@@ -27,13 +27,15 @@
   <DockPanel><Button Name="Browse" DockPanel.Dock="Right" Content="폴더 찾기" Margin="10,0,0,0"/><TextBox Name="Nas" ToolTip="회사 공유 폴더의 전체 경로를 직접 붙여 넣어도 됩니다."/></DockPanel>
   <TextBlock Text="파일 탐색기에서 연결한 회사 공유 폴더를 선택하세요." FontSize="12" Foreground="#536B88" Margin="0,5,0,12"/>
   <Grid>
-   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
    <StackPanel><TextBlock Text="매일 실행 시각 (24시간)" Margin="0,0,0,6"/>
     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
     <ComboBox Name="Hour"/><TextBlock Grid.Column="1" Text=":" HorizontalAlignment="Center" VerticalAlignment="Center"/><ComboBox Grid.Column="2" Name="Minute"/></Grid>
    </StackPanel>
    <StackPanel Grid.Column="2"><TextBlock Text="일간 백업 보관 기간" Margin="0,0,0,6"/><ComboBox Name="Days" IsEditable="True" ToolTip="30~3650일 사이의 숫자도 입력할 수 있습니다."/></StackPanel>
+   <StackPanel Grid.Column="4"><TextBlock Text="NAS 월간 보관 기간" Margin="0,0,0,6"/><ComboBox Name="Months" ToolTip="지난달부터 월별 마지막 정상 백업을 1개씩 보관합니다."/></StackPanel>
   </Grid>
+  <TextBlock Text="다음 달 첫 백업 때 지난달의 마지막 정상 백업 1개를 NAS에 자동 보관합니다." TextWrapping="Wrap" FontSize="12" Foreground="#536B88" Margin="0,6,0,0"/>
   <TextBlock Text="DB 접속 주소  ·  관리자 입력" Margin="0,14,0,6"/>
   <PasswordBox Name="Secret" Height="36" Padding="10,0" VerticalContentAlignment="Center" BorderBrush="#BCCBDE"/>
   <TextBlock Name="Hint" Text="관리자가 제공한 접속 주소를 붙여 넣으세요. 입력값은 화면에 표시되지 않습니다." TextWrapping="Wrap" FontSize="12" Foreground="#536B88" Margin="0,5,0,14"/>
@@ -43,11 +45,12 @@
  </StackPanel></Border>
  <Border Style="{StaticResource Card}"><StackPanel>
   <DockPanel><Button DockPanel.Dock="Right" Name="Status" Content="상태 확인" Height="30" FontSize="13"/>
+   <Button DockPanel.Dock="Right" Name="Monthly" Content="월간 현황" Height="30" FontSize="13" Margin="0,0,8,0"/>
    <TextBlock Text="백업 관리" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/></DockPanel>
   <TextBlock Name="Result" TextWrapping="Wrap" Margin="0,10,0,8" Foreground="#435B75" Text="폴더와 실행 시각을 선택한 뒤 자동 백업을 등록하세요."/>
   <ProgressBar Name="Busy" Height="4" Visibility="Collapsed" IsIndeterminate="True" Margin="0,0,0,8"/>
   <Expander Name="Details" Header="상세 결과" FontSize="13" Visibility="Collapsed" Margin="0,0,0,8"><TextBox Name="Report" Margin="0,6,0,0" Padding="8" Background="#F6F8FC" Height="124" TextWrapping="Wrap" IsReadOnly="True" VerticalScrollBarVisibility="Auto"/></Expander>
-  <WrapPanel><Button Name="Run" Content="지금 백업" Background="#2164CF" Foreground="White" Margin="0,0,10,0"/><Button Name="Sync" Content="NAS 재전송" Margin="0,0,10,0"/><Button Name="Open" Content="PC 백업 폴더 열기"/></WrapPanel>
+  <WrapPanel><Button Name="Run" Content="지금 백업" Background="#2164CF" Foreground="White" Margin="0,0,10,0"/><Button Name="Sync" Content="NAS 재전송" Margin="0,0,10,0"/><Button Name="Open" Content="PC 백업 폴더" Margin="0,0,10,0"/><Button Name="Excel" Content="업무·검증 엑셀"/></WrapPanel>
  </StackPanel></Border>
- <TextBlock Text="로그인한 상태에서 실행됩니다. NAS 월간 백업은 12개월간 보관합니다." TextWrapping="Wrap" FontSize="12" Foreground="#536B88"/>
+ <TextBlock Text="Windows에 로그인한 상태에서 실행됩니다. 월간 백업은 NAS에서만 별도로 보관합니다." TextWrapping="Wrap" FontSize="12" Foreground="#536B88"/>
 </StackPanel></ScrollViewer></Window>

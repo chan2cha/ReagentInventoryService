@@ -3644,3 +3644,24 @@ textarea::placeholder {
     width: 100%;
   }
 }
+
+.report-center { min-width:0; overflow:hidden; }
+.report-center .shipment-order-tabs { overflow-x:auto; }
+.report-center .shipment-order-tabs button { white-space:nowrap; padding:13px 2px 11px; background:none; border:0; border-bottom:2px solid transparent; color:var(--muted); font-weight:800; font-size:13px; cursor:pointer; }
+.report-center .shipment-order-tabs button[aria-current],.report-center .shipment-order-tabs button:hover { border-color:var(--primary); color:var(--primary-strong); }
+.report-filters,.report-actions,.report-period,.report-head { display:flex; gap:8px; align-items:end; flex-wrap:wrap; }
+.report-filters,.report-head,.report-note,.report-center .export-center { margin:0; padding:16px; }
+.report-filters { min-width:0; border:0; border-bottom:1px solid var(--line); gap:12px; }
+.report-filters label { display:grid; gap:6px; font-size:12px; font-weight:700; min-width:124px; flex:1; }
+.report-filters .report-query { flex:2; min-width:180px; }
+.report-filters :is(select,input) { width:100%; min-width:0; height:39px; border:1px solid var(--line); padding:6px 10px; font-size:13px; background:white; border-radius:7px; }
+.report-actions { margin-left:auto; }
+.report-period { gap:4px; }
+.report-center .report-period button { min-height:36px; font-size:12px; padding:6px 9px; }
+.report-note,.report-wide p,.report-head { font-size:13px; color:var(--muted); line-height:1.6; }
+.report-head { align-items:center; }
+.report-center .data-table td { max-width:300px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.report-center .table-wrap { max-height:410px; overflow:auto; }
+.report-center .data-table th { white-space:nowrap; position:sticky; top:0; }
+.report-wide { flex:1 1 440px; }
+@media (max-width:600px){.report-filters .report-query { flex-basis:100%; }.report-center .shipment-order-tabs{ gap:14px; }}

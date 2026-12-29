@@ -383,7 +383,7 @@ describe("GET /api/exports", () => {
     };
     expect(payload).toEqual({
       counts: { inventory: 1 },
-      filters: [{ label: "검색어", value: q }]
+      filters: [{ label: "검색어", value: q }, { label: "재고 범위", value: "보유 재고만 (활성 LOT)" }]
     });
   });
 

@@ -3,6 +3,8 @@ import { appendFileSync, constants, copyFileSync, createReadStream, existsSync, 
   readFileSync, readdirSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { connection, filename, runBackup } from "./backup-supabase.mjs";
+import {generateReports} from "./backup-reports.mjs";
+import {syncReports} from "./portable/report-storage.mjs";
 
 const root = dirname(filename);
 const log = join(root, "daily.jsonl");
@@ -45,7 +47,11 @@ async function monthlyCopies(names, now) {
   for (const [month, name] of months) {
     const source = join(root, name);
     const target = join(root, "monthly", month, name);
-    if (existsSync(target) && existsSync(target + ".json")) continue;
+    if (existsSync(target) && existsSync(target + ".json")) {
+      await check(target);
+      await syncReports(root,root,name,{digest:JSON.parse(readFileSync(target+".json","utf8")).sha256},"monthly");
+      continue;
+    }
     await check(source);
     mkdirSync(dirname(target), { recursive: true });
     for (const suffix of ["", ".json"]) {
@@ -55,6 +61,7 @@ async function monthlyCopies(names, now) {
       renameSync(temp, target + suffix);
     }
     await check(target);
+    await syncReports(root,root,name,{digest:JSON.parse(readFileSync(target+".json","utf8")).sha256},"monthly");
     console.log("Monthly copy verified", month, name);
   }
 }
@@ -66,10 +73,15 @@ function record(ok) {
 try {
   if (command === "run") {
     if (process.env.SUPABASE_BACKUP_URL) throw new Error("Unexpected override");
+    // A terminated process cannot write a final result. Leave evidence of the attempt.
+    stage = "started";
+    record(null);
     stage = "backup";
     await runBackup(connection(false), false);
     stage = "checksum";
     await check(filename);
+    stage = "restore and Excel";
+    await generateReports(filename);
     stage = "monthly";
     await monthlyCopies(archives(), new Date());
     stage = "complete";
